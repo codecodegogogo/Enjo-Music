@@ -1,0 +1,887 @@
+@import "tailwindcss" source("..");
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* MySpotify Light Palette (Apple Music inspired) */
+  --ms-bg: rgba(255, 255, 255, 0.92);
+  --ms-bg-solid: #ffffff;
+  --ms-sidebar: rgba(244, 244, 246, 0.78);
+  --ms-sidebar-solid: #f4f4f6;
+  --ms-card: #ffffff;
+  --ms-surface: rgba(0, 0, 0, 0.032);
+  --ms-hover: rgba(0, 0, 0, 0.045);
+  --ms-press: rgba(0, 0, 0, 0.08);
+  --ms-hairline: rgba(0, 0, 0, 0.075);
+  --ms-text: #1d1d1f;
+  --ms-muted: rgba(60, 60, 67, 0.64);
+  --ms-faint: rgba(60, 60, 67, 0.36);
+  --ms-table-secondary: rgba(45, 45, 52, 0.78);
+  --ms-accent: #e82c3e;
+  --ms-accent-oklch: oklch(0.6 0.21 24);
+  --ms-accent-hover: #d42032;
+  --ms-accent-soft: rgba(232, 44, 62, 0.11);
+  --ms-accent-ring: rgba(232, 44, 62, 0.24);
+  --ms-on-accent: #ffffff;
+  --ms-card-shade: rgba(0, 0, 0, 0.16);
+  --ms-bar-bg: rgba(255, 255, 255, 0.84);
+  --ms-popover: #f6f6f7;
+  --ms-popover-edge: rgba(0, 0, 0, 0.11);
+  --ms-switch-off: rgba(120, 120, 128, 0.24);
+  --ms-selection: rgba(232, 44, 62, 0.22);
+
+  /* Backward-compatible --lx-* aliases */
+  --lx-bg: var(--ms-bg);
+  --lx-sidebar: var(--ms-sidebar);
+  --lx-surface: var(--ms-surface);
+  --lx-surface-hover: var(--ms-hover);
+  --lx-border: var(--ms-hairline);
+  --lx-text: var(--ms-text);
+  --lx-text-secondary: var(--ms-muted);
+  --lx-text-muted: var(--ms-faint);
+  --lx-accent: var(--ms-accent);
+  --lx-accent-hover: var(--ms-accent-hover);
+  --lx-accent-soft: var(--ms-accent-soft);
+  --lx-playbar: var(--ms-bar-bg);
+}
+
+@supports (color: oklch(0.6 0.21 24)) {
+  :root {
+    --ms-accent: oklch(0.6 0.21 24);
+    --ms-accent-hover: oklch(0.55 0.21 24);
+  }
+}
+
+html.dark {
+  /* MySpotify Dark Palette */
+  --ms-bg: rgba(20, 20, 22, 0.90);
+  --ms-bg-solid: #141416;
+  --ms-sidebar: rgba(28, 28, 31, 0.72);
+  --ms-sidebar-solid: #1c1c1f;
+  --ms-card: #212125;
+  --ms-surface: rgba(255, 255, 255, 0.045);
+  --ms-hover: rgba(255, 255, 255, 0.065);
+  --ms-press: rgba(255, 255, 255, 0.105);
+  --ms-hairline: rgba(255, 255, 255, 0.075);
+  --ms-text: #f5f5f7;
+  --ms-muted: rgba(235, 235, 245, 0.58);
+  --ms-faint: rgba(235, 235, 245, 0.32);
+  --ms-table-secondary: rgba(235, 235, 245, 0.74);
+  --ms-accent: #fa3a51;
+  --ms-accent-hover: #ff5468;
+  --ms-accent-soft: rgba(250, 58, 81, 0.16);
+  --ms-accent-ring: rgba(250, 58, 81, 0.28);
+  --ms-on-accent: #ffffff;
+  --ms-card-shade: rgba(0, 0, 0, 0.45);
+  --ms-bar-bg: rgba(20, 20, 24, 0.84);
+  --ms-popover: #2b2b2f;
+  --ms-popover-edge: rgba(255, 255, 255, 0.13);
+  --ms-switch-off: rgba(255, 255, 255, 0.18);
+  --ms-selection: rgba(250, 58, 81, 0.30);
+}
+
+@supports (color: oklch(0.66 0.2 22)) {
+  html.dark {
+    --ms-accent: oklch(0.66 0.2 22);
+    --ms-accent-hover: oklch(0.71 0.2 22);
+  }
+}
+
+html.vibrancy-none {
+  --ms-bg: #ffffff;
+  --ms-sidebar: #f4f4f6;
+  --ms-bar-bg: rgba(255, 255, 255, 0.94);
+}
+
+html.dark.vibrancy-none {
+  --ms-bg: #141416;
+  --ms-sidebar: #1c1c1f;
+  --ms-bar-bg: rgba(20, 20, 22, 0.94);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: var(--ms-selection);
+}
+
+/* Keep the platform's keyboard, type-ahead and focus behavior for every single select. */
+select:not([multiple]) {
+  --select-ink: var(--ms-text);
+  --select-panel: var(--ms-popover);
+  --select-fill: var(--ms-surface);
+  --select-edge: var(--ms-popover-edge);
+  --select-hover: var(--ms-hover);
+  --select-muted: var(--ms-muted);
+  min-width: 0;
+  height: 34px;
+  padding-inline: 12px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--select-edge);
+  background: var(--select-fill);
+  color: var(--select-ink);
+  font-weight: 500;
+  line-height: 1.4;
+  font-family: inherit;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 150ms, box-shadow 150ms;
+}
+/* The lyric settings panel stays dark even when the app uses its light theme. */
+select.ms-select-solid {
+  --select-fill: var(--ms-popover);
+  --select-hover: color-mix(in srgb, var(--ms-popover), var(--ms-text) 8%);
+}
+select:not([multiple]), select:not([multiple]) :is(option, optgroup) {
+  color-scheme: inherit;
+}
+@supports not (appearance: base-select) {
+  select:not([multiple]) :is(option, optgroup) {
+    background: var(--select-panel);
+    color: var(--select-ink);
+  }
+}
+select:not([multiple]):enabled:hover { background-color: var(--select-hover); }
+select:not([multiple]):focus-visible {
+  outline: none;
+  border-color: var(--ms-accent);
+  box-shadow: 0 0 0 3px var(--ms-accent-soft);
+}
+select:disabled { opacity: .5; cursor: default; }
+@supports (appearance: base-select) {
+  select:not([multiple]), select:not([multiple])::picker(select) { appearance: base-select; }
+  select:not([multiple]) { align-items: center; gap: 14px; white-space: nowrap; overflow: hidden; }
+  select:not([multiple])::picker-icon {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: -3px 3px 0 auto;
+    color: var(--select-muted);
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+    transition: transform 160ms ease;
+  }
+  select:not([multiple]):open::picker-icon { transform: translateY(3px) rotate(225deg); }
+  select:not([multiple])::picker(select) {
+    color-scheme: inherit;
+    scrollbar-width: thin;
+    scrollbar-color: var(--select-muted) transparent;
+    margin-block: 5px;
+    padding: 5px;
+    min-width: max(anchor-size(width), 112px);
+    max-width: min(440px, 90vw);
+    max-height: min(320px, 50vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 13px;
+    border: 1px solid var(--select-edge);
+    color: var(--select-ink);
+    background: var(--select-panel);
+    box-shadow: 0 10px 30px var(--ms-card-shade);
+    font-size: 12.5px;
+  }
+  select:not([multiple]) optgroup { color: var(--select-muted); font-size: 11px; }
+  select:not([multiple]) option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--select-ink);
+    font-size: 12.5px;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+  }
+  select:not([multiple]) option::checkmark { order: 1; margin-left: auto; color: var(--ms-accent); }
+  select:not([multiple]) option:checked { background: var(--ms-accent-soft); font-weight: 600; }
+  select:not([multiple]) option:is(:hover, :focus-visible) { background-color: var(--select-hover); }
+  select:not([multiple]) option:focus-visible { outline: 1px solid var(--ms-accent); outline-offset: -1px; }
+  select:not([multiple]) option:disabled { color: var(--select-muted); cursor: default; }
+}
+
+html,
+body,
+#app,
+#lyric-app,
+#tray-menu-app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family:
+    'MiSans',
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: var(--ms-text);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Tabular numbers utility */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp macOS / Apple Music thin scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background-color: var(--ms-faint);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ms-muted) !important;
+}
+
+/* Let the playlist wash show through until content reaches the title bar. */
+.ms-workspace-shell main:has(> .playlist-at-top) + header.ms-glass-edge {
+  background: transparent !important;
+  border-bottom-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Frosted scroll edges (matching MySpotify's Hard ScrollEdge) */
+/* IMPORTANT: keep -webkit-backdrop-filter BEFORE backdrop-filter so LightningCSS preserves standard backdrop-filter */
+.ms-glass-edge {
+  background: var(--ms-bar-bg);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(185%);
+}
+
+.ms-popover-panel {
+  background: var(--ms-popover);
+  border: 0.5px solid var(--ms-popover-edge);
+  box-shadow:
+    0 12px 32px -6px rgba(0, 0, 0, 0.28),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+/* Surfaces & Cards */
+.ms-card,
+.lx-surface {
+  background: var(--ms-card);
+  border: 1px solid var(--ms-hairline);
+}
+
+.ms-surface-subtle {
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-hairline);
+}
+
+.lx-surface-hover:hover {
+  background: var(--ms-hover);
+}
+
+/* MySpotify round borderless icon button */
+.ms-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease;
+}
+
+.ms-icon-btn:hover:not(:disabled) {
+  background-color: rgba(128, 128, 128, 0.15);
+}
+
+.ms-icon-btn:active:not(:disabled) {
+  transform: scale(0.88);
+}
+
+/* Primary Apple Music pill button */
+.ms-pill-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: 9999px;
+  background: var(--ms-accent);
+  color: var(--ms-on-accent);
+  font-weight: 600;
+  transition:
+    filter 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
+}
+
+.ms-pill-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.ms-pill-primary:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.ms-pill-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: 9999px;
+  background: var(--ms-hover);
+  color: var(--ms-text);
+  border: 1px solid var(--ms-hairline);
+  font-weight: 500;
+  transition:
+    background-color 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ms-pill-secondary:hover:not(:disabled) {
+  background: var(--ms-press);
+}
+
+.ms-pill-secondary:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* macOS / MySpotify Toggle Switch */
+.ms-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--ms-switch-off);
+  transition: background-color 180ms ease;
+  cursor: pointer;
+  flex-shrink: 0;
+  border: none;
+  padding: 0;
+}
+
+.ms-switch[data-checked='true'] {
+  background: var(--ms-accent);
+}
+
+.ms-switch-knob {
+  position: absolute;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ms-switch[data-checked='true'] .ms-switch-knob {
+  transform: translateX(16px);
+}
+
+/* Segmented Control (macOS pill group) */
+.ms-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ms-hover);
+  border: 1px solid var(--ms-hairline);
+  gap: 2px;
+}
+
+.ms-segmented-item {
+  padding: 4px 11px;
+  border-radius: 6.5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ms-muted);
+  transition: all 140ms ease;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ms-segmented-item:hover {
+  color: var(--ms-text);
+}
+
+.ms-segmented-item[data-active='true'] {
+  background: var(--ms-card);
+  color: var(--ms-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+/* Custom Apple-style slim range sliders */
+input[type='range'].lx-slider,
+input[type='range'].ms-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].lx-slider::-webkit-slider-runnable-track,
+input[type='range'].ms-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ms-press);
+}
+
+input[type='range'].lx-slider::-webkit-slider-thumb,
+input[type='range'].ms-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.14);
+  margin-top: -4.5px;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.32),
+    0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: transform 0.14s ease;
+}
+
+input[type='range'].lx-slider:hover::-webkit-slider-thumb,
+input[type='range'].ms-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.16);
+}
+
+/* Cover card hover lift (MySpotify playlistCard) */
+.ms-cover-card-art {
+  box-shadow: 0 2px 8px -2px var(--ms-card-shade);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease;
+}
+
+.group:hover .ms-cover-card-art {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 28px -6px var(--ms-card-shade);
+}
+
+/* Playing animated equalizer bars */
+@keyframes ms-eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.ms-eq-bar {
+  transform-origin: bottom;
+  animation: ms-eq-bar 0.85s ease-in-out infinite;
+}
+
+.ms-eq-bar-2 {
+  animation-delay: 0.22s;
+  animation-duration: 0.72s;
+}
+
+.ms-eq-bar-3 {
+  animation-delay: 0.44s;
+  animation-duration: 0.96s;
+}
+
+/* Ambient drifting fog for Now Playing backdrop */
+@keyframes ms-fog-drift-a {
+  0%,
+  100% {
+    transform: translate3d(-4%, -3%, 0) scale(1.06) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.16) rotate(12deg);
+  }
+}
+
+@keyframes ms-fog-drift-b {
+  0%,
+  100% {
+    transform: translate3d(5%, 3%, 0) scale(1.1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-6%, -5%, 0) scale(1.02) rotate(-14deg);
+  }
+}
+
+.ms-fog-a {
+  animation: ms-fog-drift-a 24s ease-in-out infinite;
+}
+
+.ms-fog-b {
+  animation: ms-fog-drift-b 30s ease-in-out infinite;
+}
+
+.ms-fog-paused {
+  animation-play-state: paused !important;
+}
+
+/* Stage kinetic lyric entrance */
+@keyframes ms-stage-line-in {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.94);
+    filter: blur(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.015);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+.ms-stage-line-enter {
+  animation: ms-stage-line-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Vue Transitions */
+.fade-slide-enter-active,
+.fade-slide-leave-active {
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fade-slide-enter-from,
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.drawer-up-enter-active {
+  transition:
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drawer-up-leave-active {
+  transition:
+    opacity 0.26s ease,
+    transform 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.drawer-up-enter-from,
+.drawer-up-leave-to {
+  opacity: 0;
+  transform: translateY(40px) scale(0.985);
+}
+
+.popover-pop-enter-active {
+  transition:
+    opacity 0.16s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.popover-pop-leave-active {
+  transition:
+    opacity 0.11s ease,
+    transform 0.12s ease;
+}
+
+.popover-pop-enter-from,
+.popover-pop-leave-to {
+  opacity: 0;
+  transform: translateY(5px) scale(0.95);
+}
+
+.drawer-right-enter-active,
+.drawer-right-leave-active {
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drawer-right-enter-from,
+.drawer-right-leave-to {
+  opacity: 0;
+  transform: translateX(24px);
+}
+
+/* Reduced visual effects mode (low-power / smooth performance) */
+html.reduce-effects .ms-glass-bar,
+html.reduce-effects .ms-glass-edge,
+html.reduce-effects .ms-popover-panel,
+html.reduce-effects .ms-card,
+html.reduce-effects [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.reduce-effects .ms-glass-edge {
+  background: var(--ms-bg-solid) !important;
+}
+
+html.reduce-effects .ms-fog-a,
+html.reduce-effects .ms-fog-b,
+html.reduce-effects .ms-stage-line-enter {
+  animation: none !important;
+}
+
+html.reduce-effects .fade-slide-enter-active,
+html.reduce-effects .fade-slide-leave-active,
+html.reduce-effects .drawer-up-enter-active,
+html.reduce-effects .drawer-up-leave-active,
+html.reduce-effects .popover-pop-enter-active,
+html.reduce-effects .popover-pop-leave-active,
+html.reduce-effects .drawer-right-enter-active,
+html.reduce-effects .drawer-right-leave-active {
+  transition-duration: 0.01ms !important;
+}
+
+/* Full-bleed lock when PlayDetail overlay is settled: prevents light-mode/DPI subpixel white edges */
+html.play-detail-open,
+html.play-detail-open body {
+  background-color: #09090b !important;
+}
+
+html.play-detail-open .ms-workspace-shell {
+  opacity: 0;
+}
+
+/* ==================== Liquid Glass UI Style (opt-in via Settings -> 外观风格) ==================== */
+html.ui-liquid-glass .ms-glass-edge {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.80) 0%,
+    rgba(248, 249, 252, 0.74) 100%
+  );
+  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  backdrop-filter: blur(36px) saturate(210%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.04);
+}
+
+html.dark.ui-liquid-glass .ms-glass-edge {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 30, 36, 0.80) 0%,
+    rgba(20, 20, 24, 0.76) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+}
+
+html.ui-liquid-glass .ms-popover-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(246, 247, 251, 0.78) 100%
+  );
+  -webkit-backdrop-filter: blur(32px) saturate(200%);
+  backdrop-filter: blur(32px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    0 16px 40px -10px rgba(0, 0, 0, 0.18),
+    0 2px 8px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+html.dark.ui-liquid-glass .ms-popover-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(42, 42, 50, 0.82) 0%,
+    rgba(28, 28, 35, 0.78) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 18px 44px -10px rgba(0, 0, 0, 0.52),
+    0 2px 10px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+html.ui-liquid-glass .ms-card,
+html.ui-liquid-glass .lx-surface {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(248, 249, 252, 0.74) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  border-color: rgba(0, 0, 0, 0.075);
+  box-shadow:
+    0 4px 20px -8px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+html.dark.ui-liquid-glass .ms-card,
+html.dark.ui-liquid-glass .lx-surface {
+  background: linear-gradient(
+    180deg,
+    rgba(40, 40, 48, 0.72) 0%,
+    rgba(28, 28, 34, 0.66) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    0 6px 24px -10px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+
+html.ui-liquid-glass .ms-segmented {
+  background: rgba(0, 0, 0, 0.045);
+  border-color: rgba(0, 0, 0, 0.07);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+html.dark.ui-liquid-glass .ms-segmented {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+html.ui-liquid-glass .ms-segmented-item[data-active='true'] {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(246, 247, 250, 0.88));
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+html.dark.ui-liquid-glass .ms-segmented-item[data-active='true'] {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.11));
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+html.ui-liquid-glass .ms-pill-primary {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ms-accent) 88%, #ffffff 12%) 0%,
+    var(--ms-accent) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 6px 16px -6px color-mix(in srgb, var(--ms-accent) 55%, transparent);
+}
+
+html.ui-liquid-glass .ms-pill-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 8px 20px -6px color-mix(in srgb, var(--ms-accent) 65%, transparent);
+}
+
+html.ui-liquid-glass .ms-pill-secondary {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(245, 246, 250, 0.52) 100%
+  );
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  border-color: rgba(0, 0, 0, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 2px 8px -4px rgba(0, 0, 0, 0.12);
+}
+
+html.ui-liquid-glass .ms-pill-secondary:hover:not(:disabled) {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(248, 249, 252, 0.72) 100%
+  );
+}
+
+html.dark.ui-liquid-glass .ms-pill-secondary {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 3px 10px -4px rgba(0, 0, 0, 0.36);
+}
+
+html.dark.ui-liquid-glass .ms-pill-secondary:hover:not(:disabled) {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.11) 100%
+  );
+}
+
+html.ui-liquid-glass .ms-icon-btn:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 2px 6px -2px rgba(0, 0, 0, 0.1);
+}
+
+html.dark.ui-liquid-glass .ms-icon-btn:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 8px -3px rgba(0, 0, 0, 0.35);
+}
+
+html.ui-liquid-glass .ms-switch {
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.25);
+}
+
+html.ui-liquid-glass .ms-switch[data-checked='true'] {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 2px 8px -2px color-mix(in srgb, var(--ms-accent) 48%, transparent);
+}
+
+/* Reduced visual effects fallback for Liquid Glass: keep opaque readable surfaces */
+html.reduce-effects.ui-liquid-glass .ms-glass-edge,
+html.reduce-effects.ui-liquid-glass [data-glass-playbar='true'],
+html.reduce-effects.ui-liquid-glass [data-glass-control='true'] {
+  background: var(--ms-bar-bg);
+}
+
+html.reduce-effects.ui-liquid-glass .ms-pill-secondary {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.reduce-effects.ui-liquid-glass .ms-popover-panel {
+  background: var(--ms-popover);
+}
+
+html.reduce-effects.ui-liquid-glass .ms-card,
+html.reduce-effects.ui-liquid-glass .lx-surface {
+  background: var(--ms-card);
+}
+
+

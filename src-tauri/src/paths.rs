@@ -13,20 +13,35 @@ pub struct AppPaths {
 
 impl AppPaths {
     pub fn init(app: &AppHandle) -> Result<Self, String> {
-        let data_dir = Self::resolve_data_dir(app)?;
+        let isolated_data_dir = if cfg!(debug_assertions) {
+            std::env::var_os("ENJO_MUSIC_DATA_DIR").map(PathBuf::from)
+        } else {
+            None
+        };
+        let data_dir = match &isolated_data_dir {
+            Some(path) => path.clone(),
+            None => Self::resolve_data_dir(app)?,
+        };
         fs::create_dir_all(&data_dir)
             .map_err(|e| format!("Failed to create data directory {:?}: {}", data_dir, e))?;
 
         let db_path = data_dir.join("lx.data.db");
         let user_api_path = data_dir.join("user_api.json");
 
-        let default_download_dir = app
-            .path()
-            .download_dir()
-            .unwrap_or_else(|_| data_dir.join("Downloads"))
-            .join("Enjo Music");
+        let default_download_dir = if isolated_data_dir.is_some() {
+            data_dir.join("Downloads")
+        } else {
+            app.path()
+                .download_dir()
+                .unwrap_or_else(|_| data_dir.join("Downloads"))
+                .join("Enjo Music")
+        };
 
-        let legacy_lx_dir = Self::detect_legacy_lx_dir();
+        let legacy_lx_dir = if isolated_data_dir.is_some() {
+            None
+        } else {
+            Self::detect_legacy_lx_dir()
+        };
 
         Ok(Self {
             data_dir,

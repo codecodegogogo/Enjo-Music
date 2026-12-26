@@ -436,7 +436,19 @@ mod win32_native {
     }
 
     pub fn acquire_single_instance() -> Option<NativeInstanceGuard> {
-        let mutex_name = to_wide_null(SINGLE_INSTANCE_MUTEX);
+        let isolated_mutex_name = if cfg!(debug_assertions) {
+            std::env::var("ENJO_MUSIC_INSTANCE_SUFFIX")
+                .ok()
+                .filter(|suffix| !suffix.trim().is_empty())
+                .map(|suffix| format!("{}.{}", SINGLE_INSTANCE_MUTEX, suffix))
+        } else {
+            None
+        };
+        let mutex_name = to_wide_null(
+            isolated_mutex_name
+                .as_deref()
+                .unwrap_or(SINGLE_INSTANCE_MUTEX),
+        );
         let handle = unsafe { CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr()) };
         if handle.is_null() {
             // Fail open if OS refuses mutex creation so app can still start

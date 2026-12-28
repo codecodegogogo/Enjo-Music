@@ -12,6 +12,14 @@ export const modes = [
 type Mode = typeof modes[number]['id']
 interface Release { version: string; newer: boolean; installable: boolean }
 const releasePage = 'https://github.com/codecodegogogo/Enjo-Music/releases/latest'
+export const projectPage = 'https://github.com/codecodegogogo/Enjo-Music'
+
+export async function openProjectPage() {
+  try {
+    if (isTauriRuntime()) await openUrl(projectPage)
+    else window.open(projectPage, '_blank', 'noopener,noreferrer')
+  } catch { pushToast('error', '无法打开项目 GitHub 页面') }
+}
 
 export async function openLatestRelease() {
   try {
@@ -48,6 +56,16 @@ export async function installRelease(automatic = false) {
     updates.message = String(err)
     pushToast('error', updates.message)
   } finally { updates.busy = false }
+}
+
+export async function downloadLatest() {
+  if (updates.busy) return
+  await checkUpdates()
+  if (updates.available?.installable) {
+    await installRelease()
+  } else if (updates.available && !updates.available.installable) {
+    await openLatestRelease()
+  }
 }
 
 export async function checkUpdates(startup = false) {

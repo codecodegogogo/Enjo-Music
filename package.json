@@ -1,7 +1,7 @@
 {
   "name": "lx-music-tauri",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Enjo Music — Lightweight Rust + Tauri v2 + Vue 3 Music Player",
   "type": "module",
   "scripts": {

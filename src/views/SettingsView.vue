@@ -3,7 +3,7 @@ import DesktopLyricsIcon from '@/components/DesktopLyricsIcon.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { openPath } from '@tauri-apps/plugin-opener'
-import { checkUpdates, installRelease, openLatestRelease, modes, setUpdateMode, updateMode, updates } from '@/core/updates'
+import { checkUpdates, downloadLatest, installRelease, openProjectPage, modes, setUpdateMode, updateMode, updates } from '@/core/updates'
 import {
   Radio,
   Info,
@@ -3951,7 +3951,7 @@ onUnmounted(() => {
             </div>
             <div class="flex flex-wrap gap-2">
               <button v-if="updates.available" class="ms-pill-primary h-8 px-4 text-[12px]" :disabled="updates.busy" @click="installRelease()">{{ updates.available.installable ? '立即更新' : '前往发布页' }}</button>
-              <button class="ms-pill-secondary h-8 px-4 text-[12px]" @click="openLatestRelease()">下载最新版</button>
+              <button class="ms-pill-secondary h-8 px-4 text-[12px]" :disabled="updates.busy" @click="downloadLatest()">{{ updates.busy ? '更新处理中...' : '下载最新版' }}</button>
               <button class="ms-pill-secondary h-8 px-4 text-[12px]" :disabled="updates.busy" @click="checkUpdates()">检查更新</button>
             </div>
           </div>
@@ -3963,6 +3963,14 @@ onUnmounted(() => {
                 :class="updateMode === mode.id ? 'bg-[var(--ms-accent)] text-white shadow-sm' : 'text-[var(--ms-muted)] hover:text-[var(--ms-text)]'"
                 @click="setUpdateMode(mode.id)">{{ mode.label }}</button>
             </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+            <div class="min-w-0">
+              <div class="text-[13.5px] font-medium text-[var(--ms-text)]">Enjo Music 开源项目</div>
+              <p class="mt-1 text-[12px] leading-relaxed text-[var(--ms-muted)]">一个轻量的桌面音乐播放器项目，支持多平台曲库搜索、歌单管理、歌词和本地音乐播放。</p>
+              <p class="mt-1 text-[11.5px] text-[var(--ms-faint)]">GitHub · codecodegogogo/Enjo-Music</p>
+            </div>
+            <button type="button" class="ms-pill-secondary h-8 px-4 text-[12px] shrink-0" @click="openProjectPage()">打开 GitHub</button>
           </div>
         </section>
       </div>

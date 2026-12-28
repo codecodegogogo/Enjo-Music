@@ -174,7 +174,7 @@ watch(() => appStore.settings['player.explorationKeyword'], value => { explorati
 const searchableSettings: Partial<Record<SettingsTab, string[]>> = {
   source: ['音源', '导入音源', '音源脚本', '音源测试'],
   appearance: ['主题', '颜色', '界面风格', '字体', '背景', '侧边栏', '启动', '动画', '托盘', '轻量模式'],
-  playback: ['探索模式', '探索档位', '温和', '中等', '积极', '参考条件', '曲风', '语种', '心情', '场景', '关键词', '歌手', '专辑', '优先音质', '所选音质缺失时', '优先播放本地已下载音质', '点击歌曲时', '播放失败', '淡入淡出', '均衡器', '音频输出设备', '音量'],
+  playback: ['探索模式', '探索档位', '温和', '中等', '积极', '参考条件', '曲风', '语种', '心情', '场景', '关键词', '歌手', '专辑', '优先音质', '所选音质缺失时', '优先播放本地已下载音质', '点击歌曲时', '播放失败', '下一次重试时间', '最大失败次数', '淡入淡出', '均衡器', '音频输出设备', '音量'],
   lyric: ['桌面歌词', '歌词字体', '字体大小', '翻译', '音译', '字体粗细', '颜色', '对齐', '锁定', '歌词布局'],
   shortcuts: ['快捷键', '全局快捷键', '播放暂停', '上一首', '下一首'],
   download: ['下载', '下载目录', '下载音质', '文件名'],
@@ -3014,8 +3014,38 @@ onUnmounted(() => {
                   :data-active="playerState.playErrorBehavior === 'skip'"
                   @click="updateSetting({ 'player.playError': 'skip' })"
                 >
-                  自动下一首
+                  尝试下一首
                 </button>
+              </div>
+            </div>
+
+            <div v-if="playerState.playErrorBehavior === 'pause'" class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-[13.5px] font-medium text-[var(--ms-text)] flex items-center gap-1.5">
+                下一次重试时间
+                <HelpTip text="播放出错并暂停后，等待指定时间自动重新尝试当前歌曲。" />
+              </span>
+              <div class="flex items-center gap-2">
+                <div class="ms-segmented">
+                  <button v-for="seconds in [5, 10, 20]" :key="seconds" type="button" class="ms-segmented-item" :data-active="playerState.playErrorRetryDelay === seconds" @click="updateSetting({ 'player.playErrorRetryDelay': seconds })">{{ seconds }}秒</button>
+                  <button type="button" class="ms-segmented-item" :data-active="playerState.playErrorRetryDelay === 0" @click="updateSetting({ 'player.playErrorRetryDelay': 0 })">永不</button>
+                  <button type="button" class="ms-segmented-item" :data-active="playerState.playErrorRetryDelay !== 0 && ![5, 10, 20].includes(playerState.playErrorRetryDelay)" @click="updateSetting({ 'player.playErrorRetryDelay': playerState.playErrorRetryDelay !== 0 && ![5, 10, 20].includes(playerState.playErrorRetryDelay) ? playerState.playErrorRetryDelay : 30 })">自定义</button>
+                </div>
+                <input v-if="playerState.playErrorRetryDelay !== 0 && ![5, 10, 20].includes(playerState.playErrorRetryDelay)" type="number" min="1" max="3600" step="1" :value="playerState.playErrorRetryDelay" aria-label="自定义下一次重试时间（秒）" class="w-20 h-8.5 px-2 rounded-lg border border-[var(--ms-hairline)] bg-[var(--ms-surface)] text-[12px] text-[var(--ms-text)] text-center outline-none focus:border-[var(--ms-accent)]" @change="updateSetting({ 'player.playErrorRetryDelay': Math.max(1, Math.min(3600, Math.round(Number(($event.target as HTMLInputElement).value) || 5))) })" />
+              </div>
+            </div>
+
+            <div v-else class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-[13.5px] font-medium text-[var(--ms-text)] flex items-center gap-1.5">
+                最大失败次数
+                <HelpTip text="连续播放失败达到该次数后停止自动尝试下一首。" />
+              </span>
+              <div class="flex items-center gap-2">
+                <div class="ms-segmented">
+                  <button v-for="count in [1, 3, 5]" :key="count" type="button" class="ms-segmented-item" :data-active="playerState.playErrorMaxFailures === count" @click="updateSetting({ 'player.playErrorMaxFailures': count })">{{ count }}次</button>
+                  <button type="button" class="ms-segmented-item" :data-active="playerState.playErrorMaxFailures === 0" @click="updateSetting({ 'player.playErrorMaxFailures': 0 })">永不</button>
+                  <button type="button" class="ms-segmented-item" :data-active="playerState.playErrorMaxFailures !== 0 && ![1, 3, 5].includes(playerState.playErrorMaxFailures)" @click="updateSetting({ 'player.playErrorMaxFailures': playerState.playErrorMaxFailures !== 0 && ![1, 3, 5].includes(playerState.playErrorMaxFailures) ? playerState.playErrorMaxFailures : 7 })">自定义</button>
+                </div>
+                <input v-if="playerState.playErrorMaxFailures !== 0 && ![1, 3, 5].includes(playerState.playErrorMaxFailures)" type="number" min="1" max="99" step="1" :value="playerState.playErrorMaxFailures" aria-label="自定义最大失败次数" class="w-20 h-8.5 px-2 rounded-lg border border-[var(--ms-hairline)] bg-[var(--ms-surface)] text-[12px] text-[var(--ms-text)] text-center outline-none focus:border-[var(--ms-accent)]" @change="updateSetting({ 'player.playErrorMaxFailures': Math.max(1, Math.min(99, Math.round(Number(($event.target as HTMLInputElement).value) || 3))) })" />
               </div>
             </div>
 

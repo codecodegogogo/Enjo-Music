@@ -228,6 +228,8 @@ impl SettingsStore {
             "player.whenQualityMissing": "lower",
             "player.clickMusicList": "replace",
             "player.playError": "pause",
+            "player.playErrorRetryDelay": 5,
+            "player.playErrorMaxFailures": 3,
             "player.crossfade": false,
             "player.crossfadeDuration": 4,
             "player.audioOutputDevice": "",

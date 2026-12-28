@@ -1,6 +1,6 @@
 [package]
 name = "lx-music-tauri"
-version = "0.1.0"
+version = "0.2.0"
 description = "Enjo Music — Lightweight Rust + Tauri v2 Music Player"
 authors = ["LX Music Community"]
 edition = "2021"

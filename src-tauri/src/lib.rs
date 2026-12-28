@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod auto_backup;
 mod db;
 mod downloader;

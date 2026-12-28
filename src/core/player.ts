@@ -48,6 +48,8 @@ export interface PlayerState {
   quality: string
   whenQualityMissing: QualityMissingBehavior
   playErrorBehavior: 'pause' | 'skip'
+  playErrorRetryDelay: number
+  playErrorMaxFailures: number
   crossfadeEnabled: boolean
   crossfadeDuration: number
   audioOutputDevice: string
@@ -85,6 +87,8 @@ export const playerState = reactive<PlayerState>({
   quality: '320k',
   whenQualityMissing: 'lower',
   playErrorBehavior: 'pause',
+  playErrorRetryDelay: 5,
+  playErrorMaxFailures: 3,
   crossfadeEnabled: false,
   crossfadeDuration: 4,
   audioOutputDevice: '',
@@ -172,6 +176,7 @@ class AudioPlayerController {
   private prefetchedKey = ''
   private retriedLocalNoCors = false
   private consecutiveFailures = 0
+  private retryTimerId: number | null = null
   private lastKnownOutputDeviceIds = new Set<string>()
   private deviceListenerBound = false
   private toastFn: ((type: 'success' | 'error' | 'info', msg: string) => void) | null = null
@@ -210,6 +215,20 @@ class AudioPlayerController {
 
   setOnTrackPlayed(fn: (music: MusicInfo) => void) {
     this.onTrackPlayedFn = fn
+  }
+
+  setPlayErrorSettings(retryDelay: unknown, maxFailures: unknown) {
+    const delay = Number(retryDelay)
+    const failures = Number(maxFailures)
+    playerState.playErrorRetryDelay = Number.isFinite(delay) ? Math.min(3600, Math.max(0, Math.round(delay))) : 5
+    playerState.playErrorMaxFailures = Number.isFinite(failures) ? Math.min(99, Math.max(0, Math.round(failures))) : 3
+  }
+
+  private clearRetryTimer() {
+    if (this.retryTimerId !== null) {
+      window.clearTimeout(this.retryTimerId)
+      this.retryTimerId = null
+    }
   }
 
   setExplorationMode(enabled: boolean, notify = true) {
@@ -1041,7 +1060,7 @@ class AudioPlayerController {
     const shouldSkip =
       (forceSkip || playerState.playErrorBehavior === 'skip') &&
       playerState.queue.length > 1 &&
-      this.consecutiveFailures < Math.min(5, playerState.queue.length)
+      (playerState.playErrorMaxFailures === 0 || this.consecutiveFailures < playerState.playErrorMaxFailures)
 
     if (shouldSkip) {
       this.consecutiveFailures += 1
@@ -1051,6 +1070,19 @@ class AudioPlayerController {
           void this.next(true)
         }
       }, 650)
+      return
+    }
+
+    if (!forceSkip && playerState.playErrorBehavior === 'pause' && playerState.currentMusic && playerState.playErrorRetryDelay > 0) {
+      const retrySeconds = playerState.playErrorRetryDelay
+      this.toastFn?.('info', `${msg}，${retrySeconds} 秒后重试当前歌曲`)
+      this.clearRetryTimer()
+      this.retryTimerId = window.setTimeout(() => {
+        this.retryTimerId = null
+        if (playerState.status === 'error' && this.loadToken === effectiveToken && playerState.currentMusic) {
+          void this.loadAndPlay(playerState.currentMusic, true)
+        }
+      }, retrySeconds * 1000)
       return
     }
 
@@ -1498,6 +1530,7 @@ class AudioPlayerController {
     forceNoCors = false,
     options: LoadAndPlayOptions = {},
   ) {
+    this.clearRetryTimer()
     if (options.preserveTrackState || forceRefresh || forceNoCors) listening.pause(this.audio)
     else listening.finish(this.audio, playerState.status !== 'error')
     const token = ++this.loadToken

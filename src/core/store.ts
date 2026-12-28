@@ -455,6 +455,10 @@ function syncDerivedStateFromSettings(settings: Record<string, any>) {
   if ('player.playError' in settings) {
     playerState.playErrorBehavior = settings['player.playError'] === 'skip' ? 'skip' : 'pause'
   }
+  if ('player.playErrorRetryDelay' in settings || 'player.playErrorMaxFailures' in settings) {
+    const config = { ...appStore.settings, ...settings }
+    player.setPlayErrorSettings(config['player.playErrorRetryDelay'], config['player.playErrorMaxFailures'])
+  }
   if ('player.crossfade' in settings || 'player.crossfadeDuration' in settings) {
     const enabled =
       'player.crossfade' in settings

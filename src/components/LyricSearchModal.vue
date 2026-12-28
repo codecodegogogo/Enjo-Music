@@ -4,7 +4,7 @@ import { Check, Loader2, Music, Search, X } from 'lucide-vue-next'
 import { fetchOnlineLyricPreview, lyricSearchKeyword, searchMusic } from '@/core/music'
 import { hasUsableLyrics, parseLyrics, type LyricLine } from '@/core/lyric'
 import { player } from '@/core/player'
-import { pushToast } from '@/core/store'
+import { pushToast, triggerGlobalSearch } from '@/core/store'
 import type { LyricInfo, MusicInfo, SearchSourceId } from '@/types/lx'
 
 const props = defineProps<{
@@ -270,7 +270,7 @@ watch(
                     {{ item.name }}
                   </div>
                   <div class="text-[12px] text-white/56 truncate mt-0.5">
-                    {{ item.singer }}
+                    <button type="button" class="hover:text-white focus-visible:text-white outline-none transition-colors cursor-pointer" :title="`搜索歌手：${item.singer}`" @click.stop="triggerGlobalSearch(item.singer)">{{ item.singer }}</button>
                     <span v-if="item.meta?.albumName" class="text-white/38">
                       · {{ item.meta.albumName }}
                     </span>
@@ -299,9 +299,7 @@ watch(
                   <div class="text-[12.5px] font-semibold text-white/88 truncate">
                     {{ selectedMusic.name }}
                   </div>
-                  <div class="text-[11px] text-white/46 truncate">
-                    {{ selectedMusic.singer }}
-                  </div>
+                  <button type="button" class="block max-w-full text-[11px] text-white/46 truncate hover:text-white focus-visible:text-white outline-none transition-colors cursor-pointer" :title="`搜索歌手：${selectedMusic.singer}`" @click.stop="triggerGlobalSearch(selectedMusic.singer)">{{ selectedMusic.singer }}</button>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <span

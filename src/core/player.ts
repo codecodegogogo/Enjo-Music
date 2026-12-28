@@ -212,7 +212,7 @@ class AudioPlayerController {
     this.onTrackPlayedFn = fn
   }
 
-  setExplorationMode(enabled: boolean) {
+  setExplorationMode(enabled: boolean, notify = true) {
     const next = Boolean(enabled)
     if (playerState.explorationMode === next) return
     playerState.explorationMode = next
@@ -232,7 +232,14 @@ class AudioPlayerController {
           if (index < playerState.currentIndex) playerState.currentIndex--
         }
       }
+      if (notify) this.toastFn?.('info', '探索模式已关闭')
       return
+    }
+    if (notify) {
+      const levelName = playerState.explorationLevel === 'gentle'
+        ? '温和'
+        : playerState.explorationLevel === 'adventurous' ? '积极' : '中等'
+      this.toastFn?.('info', `探索模式已开启 · ${levelName}`)
     }
     void this.refreshExplorationCandidates()
   }
@@ -244,12 +251,12 @@ class AudioPlayerController {
     const nextKeyword = typeof keyword === 'string' ? keyword.trim().slice(0, 80) : ''
     if (playerState.explorationLevel === nextLevel && JSON.stringify(playerState.explorationBases) === JSON.stringify(nextBases) && JSON.stringify(playerState.explorationTags) === JSON.stringify(nextTags) && playerState.explorationKeyword === nextKeyword) return
     const enabled = playerState.explorationMode
-    if (enabled) this.setExplorationMode(false)
+    if (enabled) this.setExplorationMode(false, false)
     playerState.explorationLevel = nextLevel
     playerState.explorationBases = nextBases
     playerState.explorationTags = nextTags
     playerState.explorationKeyword = nextKeyword
-    if (enabled) this.setExplorationMode(true)
+    if (enabled) this.setExplorationMode(true, false)
   }
 
   private async refreshExplorationCandidates() {
@@ -331,6 +338,7 @@ class AudioPlayerController {
         playerState.explorationStatusText = allRequestsFailed
           ? '探索搜索失败，请检查网络或音源'
           : '暂未找到新的探索歌曲'
+        this.toastFn?.('info', allRequestsFailed ? '探索搜索失败，请检查网络或音源' : '本次探索到 0 首新歌')
         this.explorationCandidates = []
         return
       }
@@ -343,6 +351,10 @@ class AudioPlayerController {
       const mixedCount = this.mixExplorationTracks()
       if (mixedCount > 0) {
         playerState.explorationStatusText = '探索到 ' + foundCount + ' 首，已混入 ' + mixedCount + ' 首'
+        this.toastFn?.('info', `本次探索到 ${foundCount} 首，已混入 ${mixedCount} 首`)
+      } else {
+        playerState.explorationStatusText = `探索到 ${foundCount} 首，等待队列补入`
+        this.toastFn?.('info', `本次探索到 ${foundCount} 首，暂未混入队列`)
       }
     } finally {
       if (token === this.explorationSearchToken) {

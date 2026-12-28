@@ -2,7 +2,7 @@
 import { X, Trash2, Music } from 'lucide-vue-next'
 import ExplorationPlanet from '@/components/ExplorationPlanet.vue'
 import { player, playerState } from '@/core/player'
-import { appStore } from '@/core/store'
+import { appStore, triggerGlobalSearch } from '@/core/store'
 import { useWindowedRows } from '@/core/useWindowedRows'
 import type { MusicInfo } from '@/types/lx'
 
@@ -123,9 +123,15 @@ function clearQueue() {
                   接下来
                 </span>
               </div>
-              <div class="text-[11.5px] text-[var(--ms-muted)] truncate mt-0.5">
+              <button
+                type="button"
+                class="block max-w-full text-[11.5px] text-[var(--ms-muted)] truncate mt-0.5 text-left hover:text-[var(--ms-accent)] focus-visible:text-[var(--ms-accent)] outline-none transition-colors cursor-pointer"
+                :title="`搜索歌手：${track.singer}`"
+                :aria-label="`搜索歌手：${track.singer}`"
+                @click.stop="triggerGlobalSearch(track.singer)"
+              >
                 {{ track.singer }}
-              </div>
+              </button>
             </div>
 
             <!-- Duration / Remove Button -->

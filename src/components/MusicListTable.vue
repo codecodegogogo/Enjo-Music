@@ -18,7 +18,7 @@ import GlassLayer from '@/components/liquid-glass/GlassLayer.vue'
 import type { GlassOptics } from '@/components/liquid-glass/glass-layer'
 import { player, playerState } from '@/core/player'
 import { useWindowedRows } from '@/core/useWindowedRows'
-import { appStore, enqueueDownload } from '@/core/store'
+import { appStore, enqueueDownload, triggerGlobalSearch } from '@/core/store'
 import { SOURCE_META, type MusicInfo, type OnlineSourceId } from '@/types/lx'
 
 const isLiquidGlass = computed(() => appStore.uiStyle === 'liquid-glass')
@@ -366,12 +366,15 @@ function getSourceBadge(source: string) {
           </div>
 
           <!-- Singer -->
-          <div
-            class="truncate text-[12.5px] text-[var(--ms-table-secondary)]"
-            :title="track.singer"
+          <button
+            type="button"
+            class="block min-w-0 truncate text-left text-[12.5px] text-[var(--ms-table-secondary)] hover:text-[var(--ms-accent)] focus-visible:outline-none focus-visible:text-[var(--ms-accent)] transition-colors cursor-pointer"
+            :title="`搜索歌手：${track.singer}`"
+            :aria-label="`搜索歌手：${track.singer}`"
+            @click.stop="triggerGlobalSearch(track.singer)"
           >
             {{ track.singer }}
-          </div>
+          </button>
 
           <!-- Album -->
           <div

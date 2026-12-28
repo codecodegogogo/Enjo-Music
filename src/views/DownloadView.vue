@@ -14,7 +14,7 @@ import {
 import { sizeFormate } from '@/shims/utils-index'
 import { player } from '@/core/player'
 import { isTauriRuntime, tauriApi } from '@/services/tauri'
-import { appStore, pushToast } from '@/core/store'
+import { appStore, pushToast, triggerGlobalSearch } from '@/core/store'
 import type { DownloadTask, MusicInfo } from '@/types/lx'
 
 const completedCount = computed(() => appStore.downloads.filter((d) => d.isComplate).length)
@@ -186,9 +186,11 @@ async function revealFile(task: DownloadTask) {
                 <span class="text-[13.5px] font-semibold text-[var(--ms-text)] truncate">
                   {{ task.musicInfo.name }}
                 </span>
-                <span class="text-[12px] text-[var(--ms-muted)] truncate">
+                <button type="button" class="text-[12px] text-[var(--ms-muted)] truncate text-left hover:text-[var(--ms-accent)] focus-visible:text-[var(--ms-accent)] outline-none transition-colors cursor-pointer"
+                  :title="`搜索歌手：${task.musicInfo.singer}`" :aria-label="`搜索歌手：${task.musicInfo.singer}`"
+                  @click.stop="triggerGlobalSearch(task.musicInfo.singer)">
                   {{ task.musicInfo.singer }}
-                </span>
+                </button>
                 <span
                   class="shrink-0 px-1.5 py-[1px] text-[10px] uppercase font-semibold tracking-wide rounded bg-[var(--ms-accent-soft)] text-[var(--ms-accent)]"
                 >

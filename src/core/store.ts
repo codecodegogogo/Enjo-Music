@@ -1211,13 +1211,13 @@ export async function updateCustomPlaylistInfo(
 
 export async function saveParsedPlaylistAsUserList(options: {
   name: string
-  source: 'tx'
+  source: 'tx' | 'wy'
   sourceListId: string
   cover?: string
   desc?: string
   musics: MusicInfo[]
 }): Promise<string> {
-  const trimmed = options.name.trim() || 'QQ音乐歌单'
+  const trimmed = options.name.trim() || (options.source === 'wy' ? '网易云音乐歌单' : 'QQ音乐歌单')
   const id = `userlist_${Date.now()}`
   await tauriApi.dbCreateUserList({
     id,

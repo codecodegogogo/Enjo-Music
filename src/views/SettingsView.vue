@@ -73,7 +73,7 @@ import {
   type ShortcutActionId,
   type ShortcutBindingsMap,
 } from '@/core/shortcuts'
-import { parseQqMusicPlaylist, type ParsedQqPlaylist } from '@/core/music'
+import { parseQqMusicPlaylist, parseWyMusicPlaylist, type ParsedQqPlaylist, type ParsedWyPlaylist } from '@/core/music'
 import { useWindowedRows } from '@/core/useWindowedRows'
 import { isTauriRuntime, tauriApi, type CacheStatsPayload } from '@/services/tauri'
 import { userApi } from '@/shims/store-bridge'
@@ -178,7 +178,7 @@ const searchableSettings: Partial<Record<SettingsTab, string[]>> = {
   lyric: ['桌面歌词', '歌词字体', '字体大小', '翻译', '音译', '字体粗细', '颜色', '对齐', '锁定', '歌词布局'],
   shortcuts: ['快捷键', '全局快捷键', '播放暂停', '上一首', '下一首'],
   download: ['下载', '下载目录', '下载音质', '文件名'],
-  playlist: ['导入歌单', 'QQ音乐', '歌单链接'],
+  playlist: ['导入歌单', 'QQ音乐', '网易云音乐', '歌单链接'],
   advanced: ['备份', '自动备份', '网络', '代理', '缓存', 'WebDAV', '恢复', 'OpenAPI', '数据迁移'],
   about: ['关于', '版本', '检查更新'],
 }
@@ -323,6 +323,16 @@ const { rowsRef: previewRows, visibleRows: previewSongs, spacing: previewSpacing
 const qqPlaylistSaveName = ref('')
 const savingQqPlaylist = ref(false)
 const savedQqPlaylistId = ref('')
+
+// ==================== Playlist Tab State (NetEase Cloud Music Import) ====================
+const wyPlaylistInput = ref('')
+const parsingWyPlaylist = ref(false)
+const wyPlaylistStatus = ref('')
+const wyPlaylistError = ref('')
+const parsedWyPlaylist = ref<ParsedWyPlaylist | null>(null)
+const wyPlaylistSaveName = ref('')
+const savingWyPlaylist = ref(false)
+const savedWyPlaylistId = ref('')
 
 // ==================== Appearance & General State ====================
 const launchAtLogin = ref(Boolean(appStore.settings['common.launchAtLogin'] ?? false))
@@ -996,6 +1006,67 @@ function handleResetQqPlaylist() {
   parsedQqPlaylist.value = null
   qqPlaylistSaveName.value = ''
   savedQqPlaylistId.value = ''
+}
+
+async function handleParseWyPlaylist() {
+  const raw = wyPlaylistInput.value.trim()
+  if (!raw || parsingWyPlaylist.value || savingWyPlaylist.value) return
+  parsingWyPlaylist.value = true
+  wyPlaylistError.value = ''
+  wyPlaylistStatus.value = '正在识别网易云音乐歌单...'
+  parsedWyPlaylist.value = null
+  savedWyPlaylistId.value = ''
+  try {
+    const result = await parseWyMusicPlaylist(raw, status => { wyPlaylistStatus.value = status })
+    parsedWyPlaylist.value = result
+    wyPlaylistSaveName.value = result.name
+    wyPlaylistStatus.value = ''
+    pushToast(result.incomplete ? 'info' : 'success', `已解析 ${result.musics.length} 首歌曲`)
+  } catch (err) {
+    wyPlaylistStatus.value = ''
+    wyPlaylistError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    parsingWyPlaylist.value = false
+  }
+}
+
+async function handleSaveWyPlaylist() {
+  const parsed = parsedWyPlaylist.value
+  if (!parsed?.musics.length || savingWyPlaylist.value) return
+  if (!isTauriRuntime()) {
+    pushToast('error', '仅桌面端支持保存到本地歌单')
+    return
+  }
+  savingWyPlaylist.value = true
+  try {
+    savedWyPlaylistId.value = await saveParsedPlaylistAsUserList({
+      name: wyPlaylistSaveName.value.trim() || parsed.name,
+      source: 'wy',
+      sourceListId: parsed.id,
+      cover: parsed.cover,
+      desc: parsed.desc,
+      musics: parsed.musics,
+    })
+  } catch (err) {
+    pushToast('error', `保存歌单失败：${err instanceof Error ? err.message : String(err)}`)
+  } finally {
+    savingWyPlaylist.value = false
+  }
+}
+
+function handleOpenSavedWyPlaylist() {
+  if (!savedWyPlaylistId.value) return
+  appStore.activeTab = 'playlist'
+  void loadPlaylistMusics(savedWyPlaylistId.value)
+}
+
+function handleResetWyPlaylist() {
+  wyPlaylistInput.value = ''
+  wyPlaylistStatus.value = ''
+  wyPlaylistError.value = ''
+  parsedWyPlaylist.value = null
+  wyPlaylistSaveName.value = ''
+  savedWyPlaylistId.value = ''
 }
 
 // ==================== Playback & Audio Actions ====================
@@ -1780,6 +1851,7 @@ onUnmounted(() => {
               </button>
             </div>
           </section>
+
         </template>
 
         <!-- 导入歌单 -->
@@ -1959,6 +2031,61 @@ onUnmounted(() => {
                     </span>
                   </div>
                   </div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="ms-card rounded-[14px] overflow-hidden divide-y divide-[var(--ms-hairline)]">
+            <div class="px-5 py-3.5 flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[13.5px] font-medium text-[var(--ms-text)]">网易云音乐歌单解析</span>
+                <HelpTip text="支持网易云音乐歌单链接或数字 ID，会读取歌单名称、创建者、封面、简介、歌曲、专辑、时长和可用音质信息。" />
+              </div>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-red-500/12 text-red-500 border border-red-500/20">匹配网易云音乐曲库</span>
+            </div>
+            <div class="px-5 py-3.5 space-y-2.5">
+              <div class="flex items-center gap-2">
+                <div class="relative flex-1 min-w-0">
+                  <Link2 class="w-3.5 h-3.5 text-[var(--ms-faint)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input v-model="wyPlaylistInput" :disabled="parsingWyPlaylist || savingWyPlaylist" type="text"
+                    placeholder="粘贴网易云音乐歌单链接或歌单 ID"
+                    class="w-full h-9 pl-8.5 pr-3 rounded-[9px] bg-[var(--ms-surface)] border border-[var(--ms-hairline)] text-[12.5px] text-[var(--ms-text)] placeholder:text-[var(--ms-faint)] outline-none focus:border-[var(--ms-accent)] transition-colors"
+                    @keydown.enter="handleParseWyPlaylist" />
+                </div>
+                <button type="button" :disabled="!wyPlaylistInput.trim() || parsingWyPlaylist || savingWyPlaylist"
+                  class="ms-pill-primary h-9 px-4 text-[12.5px] shrink-0 disabled:opacity-45" @click="handleParseWyPlaylist">
+                  {{ parsingWyPlaylist ? '解析中...' : '解析歌单' }}
+                </button>
+                <button v-if="parsedWyPlaylist || wyPlaylistInput || wyPlaylistError" type="button"
+                  :disabled="parsingWyPlaylist || savingWyPlaylist" class="ms-pill-secondary h-9 px-3 text-[12.5px] shrink-0 disabled:opacity-45" @click="handleResetWyPlaylist">清空</button>
+              </div>
+              <div v-if="wyPlaylistStatus" class="flex items-center gap-2 text-[12px] text-[var(--ms-muted)]"><RefreshCw class="w-3.5 h-3.5 animate-spin text-[var(--ms-accent)] shrink-0" /><span>{{ wyPlaylistStatus }}</span></div>
+              <div v-if="wyPlaylistError" class="flex items-center gap-2 px-3 py-2 rounded-[9px] bg-red-500/10 border border-red-500/20 text-[12px] text-red-500"><AlertTriangle class="w-3.5 h-3.5 shrink-0" /><span>{{ wyPlaylistError }}</span></div>
+            </div>
+            <div v-if="parsedWyPlaylist" class="px-5 py-4 space-y-3.5">
+              <div class="flex items-start gap-3.5">
+                <div class="w-16 h-16 rounded-[10px] overflow-hidden bg-[var(--ms-surface)] border border-[var(--ms-hairline)] shrink-0 flex items-center justify-center">
+                  <img v-if="parsedWyPlaylist.cover" :src="parsedWyPlaylist.cover" alt="" class="w-full h-full object-cover" referrerpolicy="no-referrer" />
+                  <ListMusic v-else class="w-6 h-6 text-[var(--ms-faint)]" />
+                </div>
+                <div class="flex-1 min-w-0 space-y-2">
+                  <div class="flex items-center gap-2">
+                    <input v-model="wyPlaylistSaveName" type="text" placeholder="保存后的歌单名称" class="flex-1 min-w-0 h-8.5 px-3 rounded-[8px] bg-[var(--ms-surface)] border border-[var(--ms-hairline)] text-[13px] font-medium text-[var(--ms-text)] outline-none focus:border-[var(--ms-accent)] transition-colors" />
+                    <button type="button" :disabled="savingWyPlaylist || !parsedWyPlaylist.musics.length" class="ms-pill-primary h-8.5 px-4 text-[12.5px] shrink-0 disabled:opacity-45" @click="handleSaveWyPlaylist">{{ savingWyPlaylist ? '保存中...' : savedWyPlaylistId ? '再次保存' : '保存为歌单' }}</button>
+                    <button v-if="savedWyPlaylistId" type="button" class="ms-pill-secondary h-8.5 px-3.5 text-[12.5px] shrink-0" @click="handleOpenSavedWyPlaylist">查看歌单</button>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--ms-muted)]">
+                    <span class="tnum font-medium text-[var(--ms-text)]">已识别 {{ parsedWyPlaylist.musics.length }} / {{ parsedWyPlaylist.totalReported }} 首</span>
+                    <span v-if="parsedWyPlaylist.author">创建者：{{ parsedWyPlaylist.author }}</span><span class="tnum">ID {{ parsedWyPlaylist.id }}</span>
+                    <span v-if="parsedWyPlaylist.duplicateCount" class="text-amber-500">重复 {{ parsedWyPlaylist.duplicateCount }} 首</span>
+                    <span v-if="parsedWyPlaylist.missingCount" class="text-amber-500">未返回 {{ parsedWyPlaylist.missingCount }} 首</span>
+                  </div>
+                </div>
+              </div>
+              <div class="rounded-[10px] border border-[var(--ms-hairline)] bg-[var(--ms-surface)] overflow-hidden max-h-[260px] overflow-y-auto">
+                <div v-if="!parsedWyPlaylist.musics.length" class="p-4 text-center text-[12px] text-[var(--ms-muted)]">没有可导入的歌曲</div>
+                <div v-for="(song, idx) in parsedWyPlaylist.musics" :key="song.id" class="px-3 h-9 flex items-center gap-3 text-[12px] border-b border-[var(--ms-hairline)] last:border-0">
+                  <span class="w-7 text-right text-[var(--ms-faint)] tnum shrink-0">{{ idx + 1 }}</span><span class="flex-1 min-w-0 truncate font-medium text-[var(--ms-text)]">{{ song.name }}</span><span class="max-w-[160px] truncate text-[var(--ms-muted)] shrink-0">{{ song.singer }}</span><span class="w-11 text-right text-[var(--ms-faint)] tnum shrink-0">{{ song.interval || '--:--' }}</span><span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-red-500/12 text-red-500 shrink-0">网易云</span>
                 </div>
               </div>
             </div>

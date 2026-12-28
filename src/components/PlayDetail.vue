@@ -52,6 +52,7 @@ import { coverTheme } from '@/core/coverColor'
 import {
   appStore,
   pushToast,
+  triggerGlobalSearch,
   toggleDesktopLyric,
   updateSetting,
 } from '@/core/store'
@@ -1284,7 +1285,8 @@ onUnmounted(() => {
               </h2>
               <div class="flex items-center justify-between gap-2 min-w-0 mt-1">
                 <p class="min-w-0 flex-1 text-[14px] text-white/62 truncate">
-                  {{ playerState.currentMusic?.singer || '—' }}
+                  <button v-if="playerState.currentMusic" type="button" class="hover:text-white focus-visible:text-white outline-none transition-colors cursor-pointer" :title="`搜索歌手：${playerState.currentMusic.singer}`" @click.stop="triggerGlobalSearch(playerState.currentMusic.singer)">{{ playerState.currentMusic.singer }}</button>
+                  <span v-else>—</span>
                   <span v-if="playerState.currentMusic?.meta?.albumName" class="text-white/42">
                     · {{ playerState.currentMusic.meta.albumName }}
                   </span>
@@ -1625,9 +1627,8 @@ onUnmounted(() => {
             <h1 class="text-[30px] font-extrabold tracking-[-0.025em] text-white">
               {{ playerState.currentMusic?.name || '未在播放' }}
             </h1>
-            <p class="text-[16px] text-white/60 mt-1.5">
-              {{ playerState.currentMusic?.singer || '暂无歌词或纯音乐' }}
-            </p>
+            <button v-if="playerState.currentMusic" type="button" class="text-[16px] text-white/60 mt-1.5 hover:text-white focus-visible:text-white outline-none transition-colors cursor-pointer" :title="`搜索歌手：${playerState.currentMusic.singer}`" @click.stop="triggerGlobalSearch(playerState.currentMusic.singer)">{{ playerState.currentMusic.singer }}</button>
+            <p v-else class="text-[16px] text-white/60 mt-1.5">暂无歌词或纯音乐</p>
             <button
               v-if="playerState.currentMusic"
               type="button"

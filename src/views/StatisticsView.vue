@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { CircleHelp, Headphones, Mic2, Music2 } from 'lucide-vue-next'
 import { historyRows, listenResult, storageFailed, summarize } from '@/core/listening'
+import { triggerGlobalSearch } from '@/core/store'
 
 const days = ref(7)
 const now = ref(Date.now())
@@ -60,7 +61,7 @@ function label(date: number) {
           <h2 class="flex items-center gap-2 font-semibold mb-2"><Music2 class="w-4 h-4 text-[var(--ms-accent)]" />常听歌曲</h2>
           <div v-for="(song,i) in stats.songs.slice(0,10)" :key="i" class="flex items-center gap-3 h-14 border-b border-[var(--ms-hairline)] text-[13px]">
             <span class="w-4 text-[var(--ms-muted)]">{{ i+1 }}</span>
-            <div class="min-w-0 flex-1"><div class="truncate font-medium">{{ song.name }}</div><div class="text-[11px] text-[var(--ms-muted)] truncate">{{ song.singer }}</div></div>
+            <div class="min-w-0 flex-1"><div class="truncate font-medium">{{ song.name }}</div><button type="button" class="block max-w-full text-[11px] text-[var(--ms-muted)] truncate text-left hover:text-[var(--ms-accent)] focus-visible:text-[var(--ms-accent)] outline-none transition-colors cursor-pointer" :title="`搜索歌手：${song.singer}`" @click="triggerGlobalSearch(song.singer)">{{ song.singer }}</button></div>
             <span class="text-[var(--ms-muted)]">{{ song.plays }} 次</span>
           </div>
         </section>
@@ -68,7 +69,7 @@ function label(date: number) {
           <h2 class="flex items-center gap-2 font-semibold mb-2"><Mic2 class="w-4 h-4 text-[var(--ms-accent)]" />常听歌手</h2>
           <div v-for="([name,seconds],i) in stats.artists.slice(0,10)" :key="name" class="flex items-center gap-3 h-14 border-b border-[var(--ms-hairline)] text-[13px]">
             <span class="w-4 text-[var(--ms-muted)]">{{ i+1 }}</span>
-            <div class="min-w-0 flex-1"><div class="truncate font-medium">{{ name }}</div><div class="h-1 mt-1.5 rounded-full bg-[var(--ms-press)]"><div class="h-full rounded-full bg-[var(--ms-accent)] opacity-70" :style="{width: seconds / stats.artists[0][1] * 100 + '%'}" /></div></div>
+            <div class="min-w-0 flex-1"><button type="button" class="block max-w-full truncate text-left font-medium hover:text-[var(--ms-accent)] focus-visible:text-[var(--ms-accent)] outline-none transition-colors cursor-pointer" :title="`搜索歌手：${name}`" @click="triggerGlobalSearch(name)">{{ name }}</button><div class="h-1 mt-1.5 rounded-full bg-[var(--ms-press)]"><div class="h-full rounded-full bg-[var(--ms-accent)] opacity-70" :style="{width: seconds / stats.artists[0][1] * 100 + '%'}" /></div></div>
             <span class="text-[var(--ms-muted)]">{{ duration(seconds) }}</span>
           </div>
         </section>
@@ -79,7 +80,7 @@ function label(date: number) {
           class="grid grid-cols-[92px_minmax(0,2fr)_minmax(0,1fr)_96px_64px] items-center gap-3 border-b border-[var(--ms-hairline)] h-11 text-[12px] text-[var(--ms-muted)]">
           <span>{{ label(row.start) }} {{ clock.format(row.start) }}</span>
           <span class="truncate text-[13px] text-[var(--ms-text)]" :title="row.name">{{ row.name }}</span>
-          <span class="truncate">{{ row.singer || '未知歌手' }}</span>
+          <button type="button" class="truncate text-left hover:text-[var(--ms-accent)] focus-visible:text-[var(--ms-accent)] outline-none transition-colors cursor-pointer" :title="`搜索歌手：${row.singer || '未知歌手'}`" @click="triggerGlobalSearch(row.singer || '未知歌手')">{{ row.singer || '未知歌手' }}</button>
           <span class="text-right">{{ Math.floor(row.seconds / 60) }}:{{ String(Math.floor(row.seconds % 60)).padStart(2,'0') }}</span>
           <span class="text-right">{{ listenResult(row) }}</span>
         </div>

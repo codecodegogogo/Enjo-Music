@@ -1589,3 +1589,108 @@ export async function parseQqMusicPlaylist(
     incomplete: missingCount > 0 || !!(primary?.incomplete && !backup && primary.totalReported === primary.rawSongs.length),
   }
 }
+
+// ==================== NetEase Cloud Music (wy) Native Playlist Parser ====================
+
+export interface ParsedWyPlaylist extends Omit<ParsedQqPlaylist, 'catalogCount'> {
+  catalogCount: number
+}
+
+function extractWyPlaylistId(rawInput: string): string {
+  const text = String(rawInput || '').trim()
+  if (!text) throw new Error('请输入网易云音乐歌单链接或歌单 ID')
+  const direct = text.match(/^\d{5,15}$/)?.[0]
+    || text.match(/[?&]id=(\d{5,15})(?:&|#|$)/i)?.[1]
+    || text.match(/\/playlist\/(\d{5,15})/i)?.[1]
+  if (!direct) throw new Error('未识别到有效的网易云音乐歌单链接或数字 ID')
+  return direct
+}
+
+function normalizeWyRawSong(raw: any, playlistId: string): MusicInfo | null {
+  const track = raw || {}
+  const songmid = String(track.songmid ?? track.id ?? '').trim()
+  const name = String(track.name || '').trim()
+  const singer = String(track.singer || '未知歌手').trim()
+  if (!songmid && !name) return null
+  const music = normalizeSdkMusic({
+    ...track,
+    source: 'wy',
+    songmid: songmid || `catalog_${playlistId}_${name}_${singer}`,
+    img: track.img || track.meta?.picUrl || '',
+    albumName: track.albumName || track.meta?.albumName || '',
+    albumId: track.albumId || track.meta?.albumId || '',
+  }, 'wy')
+  music.meta.wyPlaylistId = playlistId
+  return music
+}
+
+export async function parseWyMusicPlaylist(
+  rawInput: string,
+  onProgress?: (statusText: string) => void,
+): Promise<ParsedWyPlaylist> {
+  const playlistId = extractWyPlaylistId(rawInput)
+  await initMusicSdk()
+  const api = (musicSdk as any).wy?.songList
+  if (!api?.getListDetail) throw new Error('网易云音乐歌单接口不可用')
+
+  onProgress?.(`正在从网易云音乐解析歌单 #${playlistId}...`)
+  const rows: MusicInfo[] = []
+  let info: any = null
+  let total = 0
+  let incomplete = false
+  const seenPages = new Set<string>()
+  for (let page = 1; page <= 100; page++) {
+    let result: any
+    try {
+      result = await api.getListDetail(playlistId, page)
+    } catch (error) {
+      if (!rows.length) throw new Error(`获取网易云音乐歌单失败：${error instanceof Error ? error.message : String(error)}`)
+      incomplete = true
+      break
+    }
+    info ||= result?.info || {}
+    total = Math.max(total, Number(result?.total) || 0)
+    const list = Array.isArray(result?.list) ? result.list : []
+    const signature = JSON.stringify(list.map((item: any) => [item?.songmid, item?.name, item?.singer]))
+    if (!list.length || seenPages.has(signature)) break
+    seenPages.add(signature)
+    for (const raw of list) {
+      const track = normalizeWyRawSong(raw, playlistId)
+      if (track) rows.push(track)
+    }
+    onProgress?.(`已读取 ${rows.length} / ${Math.max(total, rows.length)} 首网易云曲目…`)
+    if (rows.length >= total || list.length < Number(result?.limit || 1000)) break
+  }
+
+  if (!rows.length && !total) throw new Error('网易云音乐没有返回可识别的歌曲，请检查歌单是否公开')
+  const musics: MusicInfo[] = []
+  const duplicates: QqImportIssue[] = []
+  const ids = new Map<string, number>()
+  rows.forEach((track, index) => {
+    const existing = ids.get(track.id)
+    if (existing !== undefined) {
+      duplicates.push({ position: index + 1, name: track.name, singer: track.singer, reason: `与第 ${existing + 1} 首重复` })
+      return
+    }
+    ids.set(track.id, musics.length)
+    musics.push(track)
+  })
+  const missingCount = Math.max(0, total - musics.length - duplicates.length)
+  return {
+    id: playlistId,
+    name: String(info?.name || `网易云歌单 ${playlistId}`),
+    author: String(info?.author || ''),
+    cover: String(info?.img || ''),
+    desc: String(info?.desc || ''),
+    totalReported: Math.max(total, rows.length),
+    musics,
+    duplicateCount: duplicates.length,
+    missingCount,
+    catalogCount: 0,
+    duplicates,
+    invalid: [],
+    retained: [],
+    unreturnedCount: missingCount,
+    incomplete: incomplete || missingCount > 0,
+  }
+}

@@ -20,6 +20,7 @@ import QualityButton from '@/components/QualityButton.vue'
 import { player, playerState } from '@/core/player'
 import {
   appStore,
+  triggerGlobalSearch,
   updateSetting,
 } from '@/core/store'
 
@@ -437,11 +438,23 @@ onUnmounted(() => {
                       "
                     >
                       <span
+                        v-if="!playerState.currentMusic || subtitleText !== playerState.currentMusic.singer"
                         ref="artistMeasureRef"
                         class="text-[12px] font-normal text-[var(--ms-muted)] whitespace-nowrap"
                       >
                         {{ subtitleText }}
                       </span>
+                      <button
+                        v-else
+                        ref="artistMeasureRef"
+                        type="button"
+                        class="text-[12px] font-normal text-[var(--ms-muted)] whitespace-nowrap hover:text-[var(--ms-accent)] focus-visible:text-[var(--ms-accent)] outline-none transition-colors cursor-pointer"
+                        :title="`搜索歌手：${playerState.currentMusic.singer}`"
+                        :aria-label="`搜索歌手：${playerState.currentMusic.singer}`"
+                        @click.stop="triggerGlobalSearch(playerState.currentMusic.singer)"
+                      >
+                        {{ subtitleText }}
+                      </button>
                       <span
                         v-if="isArtistOverflowing"
                         aria-hidden="true"

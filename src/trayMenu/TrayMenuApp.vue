@@ -1,21 +1,14 @@
 <script setup lang="ts">
+import DesktopLyricsIcon from '@/components/DesktopLyricsIcon.vue'
+import PlayModeIcon from '@/components/PlayModeIcon.vue'
+import PlayerVolumeIcon from '@/components/PlayerVolumeIcon.vue'
+import PlayerTransportIcon from '@/components/PlayerTransportIcon.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import {
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
   Heart,
-  Repeat,
-  Repeat1,
-  Shuffle,
-  Volume2,
-  Volume1,
-  VolumeX,
   Lock,
   Unlock,
   Settings,
-  AppWindow,
   Power,
   Loader2,
 } from 'lucide-vue-next'
@@ -384,7 +377,7 @@ onUnmounted(() => {
             title="上一首"
             @click="dispatchAction('prev')"
           >
-            <SkipBack class="w-[13px] h-[13px] fill-current" />
+            <PlayerTransportIcon action="previous" class="w-[13px] h-[13px] fill-current" />
           </button>
 
           <button
@@ -394,11 +387,10 @@ onUnmounted(() => {
             @click="dispatchAction('togglePlay')"
           >
             <Loader2 v-if="state.status === 'loading'" class="w-[16px] h-[16px] animate-spin" />
-            <Pause
-              v-else-if="state.status === 'playing'"
+            <PlayerTransportIcon action="pause"               v-else-if="state.status === 'playing'"
               class="w-[16px] h-[16px] fill-current"
             />
-            <Play v-else class="w-[16px] h-[16px] fill-current ml-0.5" />
+            <PlayerTransportIcon action="play" v-else class="w-[16px] h-[16px] fill-current ml-0.5" />
           </button>
 
           <button
@@ -407,7 +399,7 @@ onUnmounted(() => {
             title="下一首"
             @click="dispatchAction('next')"
           >
-            <SkipForward class="w-[13px] h-[13px] fill-current" />
+            <PlayerTransportIcon action="next" class="w-[13px] h-[13px] fill-current" />
           </button>
         </div>
 
@@ -442,25 +434,7 @@ onUnmounted(() => {
             :title="`${playModeLabel}（点击切换）`"
             @click="handleCyclePlayMode"
           >
-            <Repeat v-if="state.playMode === 'listLoop'" class="w-[13px] h-[13px]" />
-            <Repeat1 v-else-if="state.playMode === 'singleLoop'" class="w-[13px] h-[13px]" />
-            <Shuffle v-else-if="state.playMode === 'random'" class="w-[13px] h-[13px]" />
-            <svg
-              v-else
-              class="w-[13px] h-[13px]"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M4 7h15" />
-              <path d="m16 4 3 3-3 3" />
-              <path d="M4 12h12" />
-              <path d="M4 17h12" />
-            </svg>
+            <PlayModeIcon :mode="state.playMode" class="w-[13px] h-[13px]" />
           </button>
         </div>
       </div>
@@ -476,9 +450,7 @@ onUnmounted(() => {
           :title="state.isMute || effectiveVolume === 0 ? '取消静音' : '静音'"
           @click="handleToggleMute"
         >
-          <VolumeX v-if="state.isMute || effectiveVolume === 0" class="w-[13px] h-[13px]" />
-          <Volume1 v-else-if="effectiveVolume < 0.5" class="w-[13px] h-[13px]" />
-          <Volume2 v-else class="w-[13px] h-[13px]" />
+          <PlayerVolumeIcon class="w-[13px] h-[13px]" :volume="effectiveVolume" :muted="state.isMute" />
         </button>
 
         <div class="group relative flex-1 h-[18px] flex items-center">
@@ -517,10 +489,10 @@ onUnmounted(() => {
       <div class="px-[5px] pt-[2px] pb-[6px] flex flex-col gap-[1px] shrink-0">
         <button type="button" class="tray-menu-item" @click="handleToggleLyric">
           <span
-            class="w-[16px] text-center text-[12px] font-bold leading-none shrink-0"
+            class="w-[16px] flex items-center justify-center shrink-0"
             :style="state.desktopLyricOpen ? { color: 'var(--ms-accent)' } : undefined"
           >
-            词
+            <DesktopLyricsIcon class="w-[14px] h-[14px]" />
           </span>
           <span class="flex-1 text-left truncate">
             {{ state.desktopLyricOpen ? '关闭桌面歌词' : '开启桌面歌词' }}
@@ -562,7 +534,7 @@ onUnmounted(() => {
 
         <button type="button" class="tray-menu-item" @click="handleShowMain">
           <span class="w-[16px] flex items-center justify-center shrink-0">
-            <AppWindow class="w-[13.5px] h-[13.5px]" />
+            <DesktopLyricsIcon class="w-[13.5px] h-[13.5px]" />
           </span>
           <span class="flex-1 text-left truncate">显示主界面</span>
         </button>

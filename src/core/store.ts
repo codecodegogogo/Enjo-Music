@@ -429,6 +429,13 @@ function syncDerivedStateFromSettings(settings: Record<string, any>) {
       }
     }
   }
+  if (['player.explorationLevel', 'player.explorationBasis', 'player.explorationBases', 'player.explorationTags', 'player.explorationKeyword'].some(key => key in settings)) {
+    const config = { ...appStore.settings, ...settings }
+    player.configureExploration(config['player.explorationLevel'], config['player.explorationBases'] ?? config['player.explorationBasis'], config['player.explorationKeyword'], config['player.explorationTags'])
+  }
+  if ('player.explorationMode' in settings) {
+    player.setExplorationMode(Boolean(settings['player.explorationMode']))
+  }
   if ('player.quality' in settings) {
     const nextQuality = String(settings['player.quality'] || '320k')
     if (nextQuality !== playerState.quality) {

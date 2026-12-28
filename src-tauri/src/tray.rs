@@ -260,6 +260,7 @@ pub fn show_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
+        let _ = win.emit("lx://main-interface-suspended", false);
         let _ = win.set_focus();
     }
 }

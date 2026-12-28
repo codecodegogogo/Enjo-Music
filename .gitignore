@@ -61,6 +61,28 @@ typings/
 !.env.example
 !.env.*.example
 .npmrc
+.pypirc
+.netrc
+.git-credentials
+credentials
+credentials.*
+secrets.json
+secrets.yaml
+secrets.yml
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+*.keystore
+id_rsa
+id_ed25519
+secrets/
+credentials/
+private/
+certificates/
+keys/
+.ssh/
 
 # next.js build output
 .next

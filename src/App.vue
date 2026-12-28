@@ -1,26 +1,18 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import { defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
+import UsageAgreementModal from '@/components/UsageAgreementModal.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import TitleBar from '@/components/TitleBar.vue'
 import PlayBar from '@/components/PlayBar.vue'
 import PlayDetail from '@/components/PlayDetail.vue'
 import QueueDrawer from '@/components/QueueDrawer.vue'
+import CommentDrawer from '@/components/CommentDrawer.vue'
 import AddToListModal from '@/components/AddToListModal.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
 
-import SearchView from '@/views/SearchView.vue'
-import DiscoverView from '@/views/DiscoverView.vue'
-import LeaderboardView from '@/views/LeaderboardView.vue'
-import PlaylistView from '@/views/PlaylistView.vue'
-import RecentView from '@/views/RecentView.vue'
-import RecommendView from '@/views/RecommendView.vue'
-import StatisticsView from '@/views/StatisticsView.vue'
 import { loadListening } from '@/core/listening'
 import { checkUpdates } from '@/core/updates'
 import { startAutoBackups, stopAutoBackups } from '@/core/autoBackup'
-import LocalMusicView from '@/views/LocalMusicView.vue'
-import DownloadView from '@/views/DownloadView.vue'
-import SettingsView from '@/views/SettingsView.vue'
 
 import {
   handleLocalKeydown,
@@ -29,7 +21,28 @@ import {
 } from '@/core/shortcuts'
 import '@/core/coverColor'
 import { appStore, applyUiStyleToDom, bootstrapApp } from '@/core/store'
+import { mainInterfaceSuspended } from '@/core/mainWindow'
 
+const SearchView = defineAsyncComponent(() => import('@/views/SearchView.vue'))
+const DiscoverView = defineAsyncComponent(() => import('@/views/DiscoverView.vue'))
+const LeaderboardView = defineAsyncComponent(() => import('@/views/LeaderboardView.vue'))
+const PlaylistView = defineAsyncComponent(() => import('@/views/PlaylistView.vue'))
+const RecentView = defineAsyncComponent(() => import('@/views/RecentView.vue'))
+const RecommendView = defineAsyncComponent(() => import('@/views/RecommendView.vue'))
+const StatisticsView = defineAsyncComponent(() => import('@/views/StatisticsView.vue'))
+const LocalMusicView = defineAsyncComponent(() => import('@/views/LocalMusicView.vue'))
+const DownloadView = defineAsyncComponent(() => import('@/views/DownloadView.vue'))
+const SettingsView = defineAsyncComponent(() => import('@/views/SettingsView.vue'))
+
+watch(mainInterfaceSuspended, (suspended) => {
+  if (!suspended) return
+  appStore.showPlayDetail = false
+  appStore.showQueueDrawer = false
+  appStore.addToListTarget = null
+})
+
+const agreementAccepted = ref(false)
+let disposed = false
 function handleKeyboardShortcuts(e: KeyboardEvent) {
   handleLocalKeydown(e)
 }
@@ -64,16 +77,20 @@ watch(
   { deep: true },
 )
 
-onMounted(() => {
+function startApplication() {
+  if (agreementAccepted.value || disposed) return
+  agreementAccepted.value = true
   window.addEventListener('keydown', handleKeyboardShortcuts)
   void bootstrapApp().then(() => {
+    if (disposed) return
     startAutoBackups()
     return checkUpdates(true)
   })
   void loadListening()
-})
+}
 
 onUnmounted(() => {
+  disposed = true
   stopAutoBackups()
   window.removeEventListener('keydown', handleKeyboardShortcuts)
   void unregisterAllGlobalShortcuts()
@@ -81,7 +98,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="w-full h-full relative overflow-hidden rounded-[inherit] bg-transparent">
+  <UsageAgreementModal v-if="!agreementAccepted" @accepted="startApplication" />
+  <!-- Keep App and its background services alive; removing this entire branch
+       also disposes KeepAlive pages, overlays, observers and visualizers. -->
+  <div v-else-if="!mainInterfaceSuspended" class="w-full h-full relative overflow-hidden rounded-[inherit] bg-transparent">
     <!-- Main Workspace Shell (stays anchored so macOS Genie Effect rises/collapses right on the album cover) -->
     <div
       class="ms-workspace-shell w-full h-full flex overflow-hidden"
@@ -121,6 +141,7 @@ onUnmounted(() => {
     <!-- Full-Window Overlays -->
     <PlayDetail />
     <QueueDrawer />
+    <CommentDrawer />
     <AddToListModal />
     <ToastContainer />
   </div>

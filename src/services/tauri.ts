@@ -115,6 +115,8 @@ export const tauriApi = {
     invoke<Record<string, unknown>>('update_settings', { patch }),
   getLaunchAtLogin: () => invoke<boolean>('get_launch_at_login'),
   getAppData: <T = unknown>(key: string) => invoke<T | null>('get_app_data', { key }),
+  usageAgreementStatus: () => invoke<{ accepted: boolean; version: string; remainingMs: number }>('usage_agreement_status'),
+  usageAgreementAccept: (agreementVersion: string) => invoke<void>('usage_agreement_accept', { agreementVersion }),
   setAppData: (key: string, value: unknown) => invoke<void>('set_app_data', { key, value }),
 
   // HTTP Bridge

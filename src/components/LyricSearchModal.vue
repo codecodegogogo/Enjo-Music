@@ -166,7 +166,7 @@ watch(
           <!-- Header -->
           <div class="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-4 shrink-0">
             <div class="min-w-0">
-              <h3 class="text-[16px] font-bold tracking-[-0.015em] text-white flex items-center gap-2">
+              <h3 class="ms-dialog-title text-white flex items-center gap-2">
                 <Search class="w-4 h-4 text-white/75" />
                 搜索歌词
               </h3>
@@ -176,10 +176,10 @@ watch(
             </div>
             <button
               type="button"
-              class="w-8 h-8 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/[0.1] transition-colors cursor-pointer"
+              class="ms-player-tool ms-icon-btn ms-player-tool--overlay"
               title="关闭"
               @click="emit('close')"
-            >
+             aria-label="关闭">
               <X class="w-4 h-4" />
             </button>
           </div>

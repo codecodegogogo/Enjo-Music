@@ -102,7 +102,7 @@ async function revealFile(task: DownloadTask) {
       <!-- Editorial Header -->
       <header class="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[var(--ms-hairline)]">
         <div>
-          <h1 class="text-[28px] font-bold tracking-[-0.025em] text-[var(--ms-text)] leading-tight">
+          <h1 class="ms-page-title text-[var(--ms-text)]">
             下载管理
           </h1>
           <p class="text-[13px] text-[var(--ms-muted)] mt-1 tnum">

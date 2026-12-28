@@ -165,7 +165,7 @@ pub fn reveal_file_in_folder(path: &Path) -> Result<(), String> {
             .raw_arg(format!("/select,\"{}\"", normalized))
             .spawn()
             .map_err(|e| format!("打开资源管理器失败: {}", e))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -175,7 +175,7 @@ pub fn reveal_file_in_folder(path: &Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map_err(|e| format!("打开访达失败: {}", e))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -185,7 +185,7 @@ pub fn reveal_file_in_folder(path: &Path) -> Result<(), String> {
             .arg(target)
             .spawn()
             .map_err(|e| format!("打开文件管理器失败: {}", e))?;
-        return Ok(());
+        Ok(())
     }
 }
 

@@ -494,7 +494,6 @@ async fn run_single_download(
 
     let mut file = if is_resuming {
         OpenOptions::new()
-            .write(true)
             .append(true)
             .open(&part_path)
             .map_err(|e| format!("无法打开续传文件: {}", e))?
@@ -552,7 +551,7 @@ async fn run_single_download(
             let speed = ((bytes_since_emit as f64) / elapsed.as_secs_f64().max(0.05)) as u64;
             task.progress_downloaded = downloaded as i64;
             task.progress_total = total_size.max(downloaded as i64);
-            emit_progress(app, &task, speed);
+            emit_progress(app, task, speed);
             last_emit = Instant::now();
             bytes_since_emit = 0;
         }
@@ -590,7 +589,7 @@ async fn run_single_download(
                     .send()
                     .await
                     .ok()
-                    .and_then(|r| if r.status().is_success() { Some(r) } else { None })
+                    .filter(|response| response.status().is_success())
                     .map(|r| async move { r.bytes().await.ok().map(|b| b.to_vec()) })
             } else {
                 None
@@ -647,8 +646,8 @@ async fn run_single_download(
     task.status_text = "下载完成".into();
     task.progress_downloaded = downloaded as i64;
     task.progress_total = total_size.max(downloaded as i64);
-    let _ = db.upsert_download_task(&task);
-    emit_progress(app, &task, 0);
+    let _ = db.upsert_download_task(task);
+    emit_progress(app, task, 0);
 
     let _ = app.emit(
         "lx://download-completed",

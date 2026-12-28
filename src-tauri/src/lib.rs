@@ -9,6 +9,7 @@ mod store;
 mod tray;
 mod updates;
 mod user_api;
+mod usage_agreement;
 mod window;
 
 use db::{
@@ -1600,6 +1601,10 @@ async fn tray_menu_action(
     payload: Option<Value>,
 ) -> Result<(), String> {
     // Handle desktop lyric visibility/lock directly against real window state (single source of truth)
+    if !usage_agreement::has_accepted(&state.settings) {
+        tray::show_main_window(&app);
+        return Err("请先阅读并同意使用协议".into());
+    }
     // so tray toggles work reliably even when main window is hidden/throttled and never drift out of sync.
     if action == "toggleDesktopLyric" {
         let next_open = !window::is_desktop_lyric_active(&app, &state.lyric_runtime);
@@ -1647,6 +1652,7 @@ fn window_show_main(app: AppHandle) {
     if let Some(main_win) = app.get_webview_window("main") {
         if !main_win.is_visible().unwrap_or(false) {
             let _ = main_win.show();
+            let _ = main_win.emit("lx://main-interface-suspended", false);
             let _ = main_win.set_focus();
         }
     }
@@ -1662,6 +1668,7 @@ pub fn run() {
     };
 
     tauri::Builder::default()
+        .manage(usage_agreement::UsageAgreementState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -1701,7 +1708,7 @@ pub fn run() {
             let _ = tray::setup_tray(&handle);
 
             // Auto-start OpenAPI server if enabled in saved settings
-            if settings.get_bool("openAPI.enable", false) {
+            if usage_agreement::has_accepted(&settings) && settings.get_bool("openAPI.enable", false) {
                 let port = settings.get_u64("openAPI.port", 23330).clamp(1024, 65535) as u16;
                 let bind_lan = settings.get_bool("openAPI.bindLan", false);
                 let api_mgr = open_api.clone();
@@ -1711,7 +1718,7 @@ pub fn run() {
                 });
             }
 
-            let restore_lyric = settings.get_bool("desktopLyric.enable", false);
+            let restore_lyric = usage_agreement::has_accepted(&settings) && settings.get_bool("desktopLyric.enable", false);
             let lyric_top = settings.get_bool("desktopLyric.isAlwaysOnTop", true);
             let lyric_lock = settings.get_bool("desktopLyric.isLock", false);
             let lyric_hide_on_pause = settings.get_bool("desktopLyric.hideOnPause", false);
@@ -1775,6 +1782,10 @@ pub fn run() {
             let app_handle = win.app_handle();
             if win.label() == "main" {
                 match event {
+                    WindowEvent::Focused(true) => {
+                        // Also restore when Windows activates the existing instance.
+                        let _ = win.emit("lx://main-interface-suspended", false);
+                    }
                     WindowEvent::ThemeChanged(new_theme) => {
                         if let Some(state) = app_handle.try_state::<AppState>() {
                             if state.settings.get_string("common.theme", "auto") == "auto" {
@@ -1807,6 +1818,10 @@ pub fn run() {
                         }
                     }
                     WindowEvent::CloseRequested { api, .. } => {
+                        if app_handle.try_state::<AppState>().map(|s| !usage_agreement::has_accepted(&s.settings)).unwrap_or(true) {
+                            app_handle.exit(0);
+                            return;
+                        }
                         let close_behavior = app_handle
                             .try_state::<AppState>()
                             .map(|s| {
@@ -1823,7 +1838,15 @@ pub fn run() {
 
                         if close_behavior == "minimize" {
                             api.prevent_close();
-                            let _ = win.hide();
+                            if win.hide().is_ok() {
+                                let lightweight = app_handle
+                                    .try_state::<AppState>()
+                                    .map(|s| s.settings.get_bool("common.lightweightMode", false))
+                                    .unwrap_or(false);
+                                if lightweight {
+                                    let _ = win.emit("lx://main-interface-suspended", true);
+                                }
+                            }
                         } else {
                             if let Some(state) = app_handle.try_state::<AppState>() {
                                 state.downloader.pause_all();
@@ -1907,6 +1930,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            usage_agreement::usage_agreement_status,
+            usage_agreement::usage_agreement_accept,
             updates::check_release,
             updates::install_release,
             get_settings,

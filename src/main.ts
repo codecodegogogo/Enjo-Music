@@ -2,8 +2,8 @@ import '@/shims/buffer-polyfill'
 import './styles/main.css'
 import { createApp, nextTick } from 'vue'
 import App from './App.vue'
-import { preloadStartupVisualState } from '@/core/store'
 import { isTauriRuntime, tauriApi } from '@/services/tauri'
+import { initializeMainWindowLifecycle } from '@/core/mainWindow'
 
 // Globally suppress the native WebView/browser context menu across the entire app
 // while preserving custom in-app context menus registered on child elements.
@@ -12,12 +12,7 @@ window.addEventListener('contextmenu', (e) => {
 })
 
 async function startApp() {
-  try {
-    await preloadStartupVisualState()
-  } catch {
-    // Continue mounting even if preload fails; bootstrapApp will recover
-  }
-
+  await initializeMainWindowLifecycle()
   createApp(App).mount('#app')
 
   if (isTauriRuntime()) {

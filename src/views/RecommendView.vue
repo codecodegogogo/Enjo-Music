@@ -8,6 +8,7 @@ import { player } from '@/core/player'
 import { dayStart, historyRows, loadListening, songKey } from '@/core/listening'
 import { preferences, selectTracks, type Picked } from '@/core/recommend'
 import { getLeaderboards, getLeaderboardDetail, searchMusic } from '@/core/music'
+import { usePageRequests } from '@/core/pageRequests'
 import { isTauriRuntime, tauriApi } from '@/services/tauri'
 import type { MusicInfo } from '@/types/lx'
 
@@ -65,20 +66,23 @@ async function savePlaylist() {
   finally { saving.value = false }
 }
 
-async function chart() {
+async function chart(current: () => boolean) {
+  if (!current()) return []
   const boards = await getLeaderboards('kw')
+  if (!current()) return []
   const board = boards.find(b => /热歌|流行/.test(b.name)) ?? boards[0]
   if (!board) return []
   return (await getLeaderboardDetail(board.source, board.bangid)).list
 }
 async function refresh(change = false) {
-  if (loading.value || !appStore.ready) return
+  if (loading.value || !appStore.ready || !scope.active.value) return
+  const current = scope.ticket()
   loading.value = true
   try {
     const today = dayStart(Date.now())
     if (change) batch++
     const native = isTauriRuntime()
-    const list = (id: string) => native ? tauriApi.dbGetListMusics(id, () => !disposed).catch(() => []) : Promise.resolve([])
+    const list = (id: string) => native ? tauriApi.dbGetListMusics(id, () => !disposed && current()).catch(() => []) : Promise.resolve([])
     const playlists = appStore.userLists.filter(l => l.id !== 'love' && l.id !== 'default')
     const selected = Array.from({ length: Math.min(2, playlists.length) }, (_, i) => playlists[(batch * 2 + i) % playlists.length])
     const [loved, defaults, library] = await Promise.all([
@@ -86,7 +90,7 @@ async function refresh(change = false) {
       Promise.all(selected.map(l => list(l.id))),
       loadListening(),
     ])
-    if (disposed) return
+    if (disposed || !current()) return
     const recent = [...appStore.recentPlays]
     const profile = preferences(historyRows.value, recent, loved, Date.now())
     const pool: Picked[] = []
@@ -105,16 +109,17 @@ async function refresh(change = false) {
     // Only request catalog metadata. Ranking and listening history stay on this device.
     const searches = names.map(async name => {
       const result = await searchMusic(name, 'kw', 1, 24)
+      if (!current()) return []
       return result.list.filter(t => t.singer.toLowerCase().includes(name.toLowerCase()))
     })
-    const results = await Promise.all([ ...searches, chart() ].map(async task => {
+    const results = await Promise.all([ ...searches, chart(current) ].map(async task => {
       let timer: number | undefined
       try {
         return await Promise.race([task, new Promise<MusicInfo[]>(resolve => { timer = window.setTimeout(() => resolve([]), 6000) })])
       } catch { return [] as MusicInfo[] }
       finally { window.clearTimeout(timer) }
     }))
-    if (disposed) return
+    if (disposed || !current()) return
     names.forEach((name,i) => add(results[i], '偏爱 · ' + name))
     add(results[names.length], '热门探索')
     const next = choose()
@@ -129,20 +134,29 @@ async function refresh(change = false) {
       : profile.top.length ? '根据近期收听与收藏推荐' : '先听听热门歌曲，积累偏好后更新推荐'
     if (next.length) saveIssue()
   } catch {
+    if (!current()) return
     if (picks.value.length) pushToast('error', '换期失败，已保留本期推荐')
     else status.value = '推荐加载失败，请重试'
   }
-  finally { loading.value = false }
+  finally {
+    loading.value = false
+    if (!current() && scope.active.value && !disposed) void refresh()
+  }
 }
-let initialized = false
-watch(() => appStore.ready, async ready => {
-  if (!ready || initialized) return
-  initialized = true
+const scope = usePageRequests('recommend')
+let initialized = false, initializing = false
+async function initialize() {
+  if (!appStore.ready || !scope.active.value || initializing) return
+  if (initialized) { if (!picks.value.length && !loading.value) void refresh(); return }
+  initializing = true
+  const current = scope.ticket()
+  try {
   const [hidden, issue] = isTauriRuntime() ? await Promise.all([
     tauriApi.getAppData<string[]>(feedbackKey).catch(() => null),
     tauriApi.getAppData<Issue>(issueKey).catch(() => null),
   ]) : [null, null]
-  if (disposed) return
+  if (disposed || !current()) return
+  initialized = true
   if (Array.isArray(hidden)) for (const key of hidden) blocked.add(key)
   loading.value = false
   if (issue && Array.isArray(issue.picks) && issue.picks.every(p => p?.track?.id && typeof p.track.singer === 'string' && typeof p.track.name === 'string')) {
@@ -150,7 +164,12 @@ watch(() => appStore.ready, async ready => {
     batch = issue.batch
     status.value = issue.status
   } else await refresh()
-}, { immediate: true })
+  } finally {
+    initializing = false
+    if (!initialized && scope.active.value && appStore.ready && !disposed) void initialize()
+  }
+}
+watch([() => appStore.ready, scope.active], () => { void initialize() }, { immediate: true })
 onUnmounted(() => { disposed = true })
 </script>
 
@@ -158,7 +177,7 @@ onUnmounted(() => { disposed = true })
   <PlaylistSurface>
     <div class="pt-[74px] pb-[112px] px-8 lg:px-10 space-y-6">
       <div>
-        <h1 class="text-[30px] font-bold tracking-[-0.028em] text-[var(--ms-text)] leading-tight">猜你想听</h1>
+        <h1 class="ms-page-title text-[var(--ms-text)]">猜你想听</h1>
         <p class="text-[13px] text-[var(--ms-muted)] mt-1">{{ loading ? '正在挑选歌曲…' : status }}<span v-if="tracks.length"> · {{ tracks.length }} 首</span></p>
       </div>
       <div class="flex items-center flex-wrap gap-2 mb-6 text-[13px]">

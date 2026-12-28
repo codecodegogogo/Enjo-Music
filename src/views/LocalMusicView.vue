@@ -119,7 +119,7 @@ function playAll() {
       >
         <div>
           <h1
-            class="text-[28px] font-bold tracking-[-0.025em] text-[var(--ms-text)] leading-tight"
+            class="ms-page-title text-[var(--ms-text)]"
           >
             本地音乐
           </h1>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
+import { usePageRequests } from '@/core/pageRequests'
 import { Flame, Search, ChevronLeft, ChevronRight, Play, Loader2, History, X, Trash2 } from 'lucide-vue-next'
 import MusicListTable from '@/components/MusicListTable.vue'
 import { getHotSearch, searchMusic } from '@/core/music'
@@ -20,6 +21,9 @@ import {
 } from '@/types/lx'
 
 const loading = ref(false)
+const scope = usePageRequests('search')
+let searchRequest = 0, hotRequest = 0, loadedSearch = '', loadedHotSource = ''
+function searchKey() { return JSON.stringify([appStore.searchQuery.trim(), appStore.searchSource, appStore.searchTriggerSeq]) }
 const results = ref<MusicInfo[]>([])
 const page = ref(1)
 const allPage = ref(1)
@@ -33,6 +37,8 @@ const sourceTabs: Array<{ id: SearchSourceId; label: string }> = [
 ]
 
 async function runSearch(targetPage = 1) {
+  if (!scope.active.value) return
+  const current = scope.ticket(), request = ++searchRequest, key = searchKey()
   const q = appStore.searchQuery.trim()
   if (!q) {
     results.value = []
@@ -45,36 +51,38 @@ async function runSearch(targetPage = 1) {
   page.value = targetPage
   try {
     const res = await searchMusic(q, appStore.searchSource, targetPage, 30)
+    if (!current() || request !== searchRequest) return
+    loadedSearch = key
     results.value = res.list
     total.value = res.total
     allPage.value = Math.max(1, res.allPage)
   } catch (err) {
-    pushToast('error', `搜索失败：${err instanceof Error ? err.message : String(err)}`)
+    if (current() && request === searchRequest) pushToast('error', `搜索失败：${err instanceof Error ? err.message : String(err)}`)
   } finally {
-    loading.value = false
+    if (request === searchRequest) loading.value = false
   }
 }
 
 async function loadHotKeywords() {
+  if (!scope.active.value) return
+  const current = scope.ticket(), request = ++hotRequest
   hotLoading.value = true
   try {
     const src: OnlineSourceId =
       appStore.searchSource === 'all' ? 'kw' : (appStore.searchSource as OnlineSourceId)
-    hotKeywords.value = await getHotSearch(src)
+    const keywords = await getHotSearch(src)
+    if (!current() || request !== hotRequest) return
+    hotKeywords.value = keywords
+    loadedHotSource = src
   } catch {
-    hotKeywords.value = []
+    if (current() && request === hotRequest) hotKeywords.value = []
   } finally {
-    hotLoading.value = false
+    if (request === hotRequest) hotLoading.value = false
   }
 }
 
 function selectSource(src: SearchSourceId) {
   appStore.searchSource = src
-  if (appStore.searchQuery.trim()) {
-    void runSearch(1)
-  } else {
-    void loadHotKeywords()
-  }
 }
 
 function pickHotKeyword(kw: string) {
@@ -92,20 +100,11 @@ function focusTopSearch() {
   document.querySelector<HTMLInputElement>('header input[data-top-search="true"]')?.focus()
 }
 
-watch(
-  () => appStore.searchTriggerSeq,
-  () => {
-    void runSearch(1)
-  },
-)
-
-onMounted(() => {
-  if (appStore.searchQuery.trim()) {
-    void runSearch(1)
-  } else {
-    void loadHotKeywords()
-  }
-})
+watch([scope.active, () => appStore.searchTriggerSeq, () => appStore.searchSource], ([active]) => {
+  if (!active) return
+  if (appStore.searchQuery.trim()) { if (loadedSearch !== searchKey()) void runSearch(1) }
+  else if (loadedHotSource !== (appStore.searchSource === 'all' ? 'kw' : appStore.searchSource)) void loadHotKeywords()
+}, { immediate: true })
 </script>
 
 <template>
@@ -114,7 +113,7 @@ onMounted(() => {
     <div class="flex flex-wrap items-end justify-between gap-4 mb-5">
       <div class="min-w-0">
         <h1
-          class="text-[28px] lg:text-[30px] font-bold tracking-[-0.028em] text-[var(--ms-text)] leading-tight truncate"
+          class="ms-page-title text-[var(--ms-text)] truncate"
         >
           {{ appStore.searchQuery.trim() ? `“${appStore.searchQuery.trim()}”` : '搜索音乐' }}
         </h1>

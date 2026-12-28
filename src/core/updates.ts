@@ -12,6 +12,13 @@ export const modes = [
 type Mode = typeof modes[number]['id']
 interface Release { version: string; newer: boolean; installable: boolean }
 const releasePage = 'https://github.com/codecodegogogo/Enjo-Music/releases/latest'
+
+export async function openLatestRelease() {
+  try {
+    if (isTauriRuntime()) await openUrl(releasePage)
+    else window.open(releasePage, '_blank', 'noopener,noreferrer')
+  } catch { pushToast('error', '无法打开最新发布页') }
+}
 export const updateMode = computed(() => {
   const value = appStore.settings['common.updateMode']
   return value === 'auto' || value === 'off' ? value : 'prompt'
@@ -30,7 +37,7 @@ export async function installRelease(automatic = false) {
   updates.busy = true
   try {
     if (!release.installable) {
-      if (!automatic) await openUrl(releasePage)
+      if (!automatic) await openLatestRelease()
       return
     }
     updates.message = '正在下载并校验安装包…'
@@ -51,7 +58,12 @@ export async function checkUpdates(startup = false) {
   try {
     const release = await invoke<Release | null>('check_release')
     if (!release) updates.message = '暂无正式版本'
-    else if (!release.newer) updates.message = '已是最新版本'
+    else if (!release.newer) {
+      const current = appStore.appInfo?.version
+      updates.message = current === release.version
+        ? '已是最新版本'
+        : '暂无更新，最新发布版本为 v' + release.version
+    }
     else {
       updates.available = release
       updates.message = '发现新版本 v' + release.version + (release.installable ? '' : '，请前往发布页下载')

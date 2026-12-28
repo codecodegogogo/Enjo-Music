@@ -108,7 +108,7 @@ fn read_to_string_retry(path: &Path) -> Result<String, std::io::Error> {
             }
         }
     }
-    Err(last_err.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "read failed")))
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("read failed")))
 }
 
 pub struct SettingsStore {
@@ -242,6 +242,7 @@ impl SettingsStore {
             "player.eqEnable": false,
             "player.eqGains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         });
+        base["common.lightweightMode"] = json!(false);
         let play_detail = json!({
             "playDetail.lyricFontSize": 28,
             "playDetail.lyricLineGap": 20,
@@ -249,6 +250,10 @@ impl SettingsStore {
             "playDetail.lyricFontWeight": 800,
             "playDetail.activeTab": "lyrics",
             "playDetail.showVisualizer": true,
+            "playDetail.danmakuColor": "#ffffff",
+            "playDetail.danmakuFontSize": 22,
+            "playDetail.danmakuDensity": 5,
+            "playDetail.danmakuSpeed": 100,
         });
         let download_and_net = json!({
             "download.savePath": default_download_dir.to_string_lossy().to_string(),
@@ -820,10 +825,9 @@ fn sanitize_setting_value(
                         | "recent"
                         | "local"
                         | "default"
-                ) {
-                    if !out.iter().any(|v: &Value| v.as_str() == Some(s)) {
-                        out.push(Value::String(s.to_string()));
-                    }
+                ) && !out.iter().any(|v: &Value| v.as_str() == Some(s))
+                {
+                    out.push(Value::String(s.to_string()));
                 }
             }
             Some(Value::Array(out))

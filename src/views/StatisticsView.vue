@@ -28,7 +28,7 @@ function label(date: number) {
   <div class="relative h-full overflow-y-auto select-none">
     <div class="pt-[80px] pb-[112px] px-8 lg:px-10 text-[var(--ms-text)] tnum">
       <div class="flex items-center justify-between mb-6">
-        <h1 class="flex items-center gap-2 text-[29px] font-bold tracking-tight">听歌统计
+        <h1 class="ms-page-title flex items-center gap-2">听歌统计
           <span title="按开始播放的日期统计。听满 15 秒或全曲的 90% 计 1 次，听满 90% 算完整收听，未满 15 秒主动切歌算跳过。时长包括短暂试听。" tabindex="0"><CircleHelp class="w-4 h-4 text-[var(--ms-muted)]" /></span>
         </h1>
         <div class="flex rounded-full bg-[var(--ms-hover)] p-1 gap-1 text-[12px]">

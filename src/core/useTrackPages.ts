@@ -1,4 +1,4 @@
-import { onDeactivated, ref, shallowRef } from 'vue'
+import { onDeactivated, onUnmounted, ref, shallowRef } from 'vue'
 import { player } from '@/core/player'
 import { appStore, pushToast } from '@/core/store'
 import type { MusicInfo } from '@/types/lx'
@@ -12,7 +12,7 @@ interface TrackPage {
 
 type FetchPage = (page: number) => Promise<TrackPage>
 
-export function useTrackPages() {
+export function useTrackPages(isActive: () => boolean = () => true) {
   const tracks = shallowRef<MusicInfo[]>([])
   const info = shallowRef<Record<string, any>>({})
   const loading = ref(false)
@@ -39,15 +39,16 @@ export function useTrackPages() {
     generation++
     loading.value = false
   })
+  onUnmounted(() => { generation++; loading.value = false })
 
   async function load(action: 'more' | 'play' | 'collect' = 'more') {
-    if (!fetchPage || loading.value) return
+    if (!fetchPage || loading.value || !isActive()) return
     const request = generation
     loading.value = true
     try {
-      while (hasMore.value) {
+      while (hasMore.value && isActive()) {
         const page = await fetchPage(nextPage)
-        if (generation !== request) return
+        if (generation !== request || !isActive()) return
         if (nextPage === 1) info.value = page.info ?? {}
         const extra = page.list.filter(track => {
           if (seen.has(track.id)) return false

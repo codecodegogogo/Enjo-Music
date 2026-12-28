@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { Flame, History, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-vue-next'
 import { getHotSearch, getSearchTips } from '@/core/music'
 import {
@@ -106,6 +106,7 @@ watch(
 )
 
 async function loadHotKeywords(force = false) {
+  if (!props.open) return
   const src = activeHotSource.value
   if (!force) {
     const cached = hotCache.get(src)
@@ -120,7 +121,7 @@ async function loadHotKeywords(force = false) {
   hotLoading.value = true
   try {
     const list = await getHotSearch(src)
-    if (seq !== hotReqSeq) return
+    if (seq !== hotReqSeq || !props.open) return
     hotKeywords.value = list
     if (list.length > 0) {
       hotCache.set(src, { list, ts: Date.now() })
@@ -150,10 +151,11 @@ function scheduleLoadTips(keyword: string) {
 
   tipLoading.value = true
   tipDebounceTimer = setTimeout(async () => {
+    if (!props.open) return
     const seq = ++tipReqSeq
     try {
       const list = await getSearchTips(q, appStore.searchSource)
-      if (seq !== tipReqSeq) return
+      if (seq !== tipReqSeq || !props.open) return
       tipKeywords.value = list
     } catch {
       if (seq !== tipReqSeq) return
@@ -169,11 +171,6 @@ function scheduleLoadTips(keyword: string) {
 function selectSource(src: SearchSourceId) {
   if (appStore.searchSource === src) return
   appStore.searchSource = src
-  if (trimmedQuery.value) {
-    scheduleLoadTips(trimmedQuery.value)
-  } else {
-    void loadHotKeywords(false)
-  }
 }
 
 function splitHighlight(text: string, keyword: string): Array<{ part: string; match: boolean }> {
@@ -193,16 +190,25 @@ function splitHighlight(text: string, keyword: string): Array<{ part: string; ma
   return segments
 }
 
+function stopRequests() {
+  hotReqSeq++; tipReqSeq++
+  if (tipDebounceTimer) clearTimeout(tipDebounceTimer)
+  tipDebounceTimer = null
+  hotLoading.value = false; tipLoading.value = false
+}
+onUnmounted(stopRequests)
+
 watch(
   () => props.open,
   (isOpen) => {
-    if (!isOpen) return
+    if (!isOpen) { stopRequests(); return }
     if (trimmedQuery.value) {
       scheduleLoadTips(trimmedQuery.value)
     } else {
       void loadHotKeywords(false)
     }
   },
+  { immediate: true },
 )
 
 watch(trimmedQuery, (q) => {

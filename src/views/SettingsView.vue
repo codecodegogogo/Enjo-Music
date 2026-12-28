@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import DesktopLyricsIcon from '@/components/DesktopLyricsIcon.vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { openPath } from '@tauri-apps/plugin-opener'
-import { checkUpdates, installRelease, modes, setUpdateMode, updateMode, updates } from '@/core/updates'
+import { checkUpdates, installRelease, openLatestRelease, modes, setUpdateMode, updateMode, updates } from '@/core/updates'
 import {
   Radio,
   Info,
@@ -14,7 +15,6 @@ import {
   Palette,
   Sliders,
   Download,
-  Captions,
   Keyboard,
   Lock,
   Unlock,
@@ -38,7 +38,9 @@ import {
   Globe,
   Pencil,
   X,
+  Search,
 } from 'lucide-vue-next'
+import { EXPLORATION_LEVELS, EXPLORATION_BASES, EXPLORATION_TAG_OPTIONS, type ExplorationBasis, type ExplorationTags } from '@/core/exploration'
 import HelpTip from '@/components/HelpTip.vue'
 import AutoBackupOptions from '@/components/AutoBackupOptions.vue'
 import { backupBusy, getPlan } from '@/core/autoBackup'
@@ -100,13 +102,13 @@ import {
   type ThemeMode,
   type UiStyle,
 } from '@/core/store'
-import { ONLINE_SOURCES, SOURCE_META, type OnlineSourceId } from '@/types/lx'
+import { SOURCE_META, type OnlineSourceId } from '@/types/lx'
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: any }> = [
   { id: 'source', label: '音源', icon: Radio },
   { id: 'appearance', label: '常规与外观', icon: Palette },
   { id: 'playback', label: '播放与音效', icon: Sliders },
-  { id: 'lyric', label: '桌面歌词', icon: Captions },
+  { id: 'lyric', label: '桌面歌词', icon: DesktopLyricsIcon },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
   { id: 'download', label: '下载', icon: Download },
   { id: 'playlist', label: '导入歌单', icon: ListMusic },
@@ -115,6 +117,87 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: any }> = [
 ]
 
 const strip = ref<HTMLElement>()
+const draggingTabs = ref(false)
+let tabPointerId: number | null = null
+let tabPointerStartX = 0
+let tabScrollStart = 0
+let suppressTabClick = false
+
+function startTabDrag(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || tabPointerId !== null || !strip.value) return
+  tabPointerId = event.pointerId
+  tabPointerStartX = event.clientX
+  tabScrollStart = strip.value.scrollLeft
+  suppressTabClick = false
+}
+
+function moveTabDrag(event: PointerEvent) {
+  const nav = strip.value
+  if (event.pointerId !== tabPointerId || !nav) return
+  const distance = event.clientX - tabPointerStartX
+  if (!draggingTabs.value && Math.abs(distance) < 5) return
+  if (!draggingTabs.value) {
+    draggingTabs.value = true
+    suppressTabClick = true
+    nav.setPointerCapture(event.pointerId)
+  }
+  event.preventDefault()
+  nav.scrollLeft = tabScrollStart - distance
+}
+
+function endTabDrag(event: PointerEvent) {
+  if (event.pointerId !== tabPointerId) return
+  tabPointerId = null
+  draggingTabs.value = false
+  if (strip.value?.hasPointerCapture(event.pointerId)) strip.value.releasePointerCapture(event.pointerId)
+}
+
+function guardTabClick(event: MouseEvent) {
+  if (!suppressTabClick || event.detail === 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  suppressTabClick = false
+}
+const settingsSearch = ref('')
+const explorationKeyword = ref(String(appStore.settings['player.explorationKeyword'] || ''))
+const explorationTagGroups = computed(() => (Object.keys(EXPLORATION_TAG_OPTIONS) as Array<keyof ExplorationTags>).filter(key => playerState.explorationBases.includes(key)).map(key => ({ key, label: EXPLORATION_BASES.find(item => item.id === key)!.label, options: EXPLORATION_TAG_OPTIONS[key] })))
+function toggleExplorationBasis(basis: ExplorationBasis) {
+  const selected = playerState.explorationBases
+  const next = selected.includes(basis) ? selected.filter(item => item !== basis) : [...selected, basis]
+  if (next.length) void updateSetting({ 'player.explorationBases': next })
+}
+function toggleExplorationTag(group: keyof ExplorationTags, tag: string) {
+  const selected = playerState.explorationTags[group]
+  void updateSetting({ 'player.explorationTags': { ...playerState.explorationTags, [group]: selected.includes(tag) ? selected.filter(item => item !== tag) : [...selected, tag] } })
+}
+watch(() => appStore.settings['player.explorationKeyword'], value => { explorationKeyword.value = String(value || '') })
+const searchableSettings: Partial<Record<SettingsTab, string[]>> = {
+  source: ['音源', '导入音源', '音源脚本', '音源测试'],
+  appearance: ['主题', '颜色', '界面风格', '字体', '背景', '侧边栏', '启动', '动画', '托盘', '轻量模式'],
+  playback: ['探索模式', '探索档位', '温和', '中等', '积极', '参考条件', '曲风', '语种', '心情', '场景', '关键词', '歌手', '专辑', '优先音质', '所选音质缺失时', '优先播放本地已下载音质', '点击歌曲时', '播放失败', '淡入淡出', '均衡器', '音频输出设备', '音量'],
+  lyric: ['桌面歌词', '歌词字体', '字体大小', '翻译', '音译', '字体粗细', '颜色', '对齐', '锁定', '歌词布局'],
+  shortcuts: ['快捷键', '全局快捷键', '播放暂停', '上一首', '下一首'],
+  download: ['下载', '下载目录', '下载音质', '文件名'],
+  playlist: ['导入歌单', 'QQ音乐', '歌单链接'],
+  advanced: ['备份', '自动备份', '网络', '代理', '缓存', 'WebDAV', '恢复', 'OpenAPI', '数据迁移'],
+  about: ['关于', '版本', '检查更新'],
+}
+const settingsSearchResults = computed(() => {
+  const query = settingsSearch.value.trim().toLocaleLowerCase()
+  if (!query) return []
+  return SETTINGS_TABS.flatMap(tab => (searchableSettings[tab.id] || []).filter(label => `${tab.label} ${label}`.toLocaleLowerCase().includes(query)).map(label => ({ tab, label }))).slice(0, 12)
+})
+async function selectSearchResult(tab: SettingsTab, label: string) {
+  appStore.settingsTab = tab
+  settingsSearch.value = ''
+  await nextTick()
+  const matches = [...(content.value?.querySelectorAll<HTMLElement>('span, h2, h3, label') || [])]
+  const element = matches.find(item => item.textContent?.trim() === label) || matches.find(item => item.textContent?.includes(label))
+  element?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'instant' : 'smooth' })
+}
+function saveExplorationKeyword() {
+  void updateSetting({ 'player.explorationKeyword': explorationKeyword.value.trim() })
+}
 const marker = ref<HTMLElement>()
 const panel = ref<HTMLElement>()
 const content = ref<HTMLElement>()
@@ -1393,6 +1476,8 @@ async function clearLyricCache() {
 
 onMounted(() => {
   alignTab()
+  window.addEventListener('pointerup', endTabDrag)
+  window.addEventListener('pointercancel', endTabDrag)
   resizeObserver = new ResizeObserver(alignTab)
   if (strip.value) resizeObserver.observe(strip.value)
   window.addEventListener('keydown', onRecorderKeydown, true)
@@ -1410,6 +1495,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   releaseEdge()
+  window.removeEventListener('pointerup', endTabDrag)
+  window.removeEventListener('pointercancel', endTabDrag)
   resizeObserver?.disconnect()
   window.removeEventListener('keydown', onRecorderKeydown, true)
   stopShortcutRecording()
@@ -1422,16 +1509,34 @@ onUnmounted(() => {
     <div class="shrink-0 px-8 lg:px-10 border-b border-[var(--ms-hairline)]">
       <div class="max-w-[780px] mx-auto">
         <div class="flex items-center justify-between pt-1 pb-3">
-          <h1 class="text-[22px] font-bold tracking-[-0.02em] text-[var(--ms-text)] leading-none">
+          <h1 class="ms-page-title ms-page-title--compact text-[var(--ms-text)]">
             设置
           </h1>
+          <div class="relative w-64 max-w-[65%]">
+            <Search class="absolute left-3 top-2.5 w-3.5 h-3.5 text-[var(--ms-muted)]" />
+            <input v-model="settingsSearch" type="search" aria-label="搜索设置" placeholder="搜索设置" class="w-full h-9 pl-9 pr-3 rounded-lg border border-[var(--ms-hairline)] bg-[var(--ms-surface)] text-[12px] text-[var(--ms-text)] outline-none focus:border-[var(--ms-accent)]" @keydown.esc="settingsSearch = ''" @keydown.enter="settingsSearchResults[0] && selectSearchResult(settingsSearchResults[0].tab.id, settingsSearchResults[0].label)" />
+            <div v-if="settingsSearch.trim()" class="absolute right-0 top-11 z-50 w-full max-h-80 overflow-y-auto rounded-xl border border-[var(--ms-hairline)] bg-[var(--ms-bg-solid)] shadow-xl p-1">
+              <button v-for="result in settingsSearchResults" :key="result.tab.id + result.label" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-[12px] text-[var(--ms-text)] hover:bg-[var(--ms-surface)]" @click="selectSearchResult(result.tab.id, result.label)">
+                <span>{{ result.label }}</span><span class="text-[10px] text-[var(--ms-muted)]">{{ result.tab.label }}</span>
+              </button>
+              <p v-if="!settingsSearchResults.length" class="px-3 py-2 text-[12px] text-[var(--ms-muted)]">没有相关设置</p>
+            </div>
+          </div>
         </div>
 
         <nav
           ref="strip"
           role="tablist"
           aria-label="设置分类"
-          class="relative flex items-center gap-0.5 overflow-x-auto no-scrollbar -mb-px"
+          class="settings-tabs relative flex items-center gap-0.5 overflow-x-auto no-scrollbar -mb-px select-none"
+          :class="{ 'is-dragging': draggingTabs }"
+          @pointerdown="startTabDrag"
+          @pointermove="moveTabDrag"
+          @pointerup="endTabDrag"
+          @pointercancel="endTabDrag"
+          @lostpointercapture="endTabDrag"
+          @click.capture="guardTabClick"
+          @dragstart.prevent
         >
           <button
             v-for="tab in SETTINGS_TABS"
@@ -1997,6 +2102,23 @@ onUnmounted(() => {
 
           <!-- General Window & Startup Behavior -->
           <section class="ms-card rounded-[14px] overflow-hidden divide-y divide-[var(--ms-hairline)]">
+            <div class="px-5 py-3.5 flex items-center justify-between gap-3">
+              <span class="text-[13.5px] font-medium text-[var(--ms-text)] flex items-center gap-1.5">
+                轻量模式
+                <HelpTip text="关闭到托盘后释放界面与页面缓存，保留歌曲播放、桌面歌词和快捷键；重新打开时恢复界面。选择退出程序时仍会退出。" />
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-label="轻量模式"
+                :aria-checked="Boolean(appStore.settings['common.lightweightMode'])"
+                :data-checked="String(Boolean(appStore.settings['common.lightweightMode']))"
+                class="ms-switch"
+                @click="updateSetting({ 'common.lightweightMode': !appStore.settings['common.lightweightMode'] })"
+              >
+                <span class="ms-switch-knob" />
+              </button>
+            </div>
             <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <span class="text-[13.5px] font-medium text-[var(--ms-text)]">点击关闭按钮时</span>
               <div class="ms-segmented">
@@ -2632,6 +2754,28 @@ onUnmounted(() => {
 
         <!-- ==================== 4. 播放与音效 ==================== -->
         <template v-else-if="appStore.settingsTab === 'playback'">
+          <section class="ms-card rounded-[14px] overflow-hidden divide-y divide-[var(--ms-hairline)]">
+            <div class="px-5 py-3.5 flex items-center justify-between gap-3">
+              <span class="text-[13.5px] font-medium text-[var(--ms-text)] flex items-center gap-1.5"><Sparkles class="w-4 h-4" />探索模式<HelpTip text="根据所选条件跨音源搜索新歌，随机穿插到播放队列" /></span>
+              <button type="button" role="switch" aria-label="探索模式" :aria-checked="playerState.explorationMode" :data-checked="String(playerState.explorationMode)" class="ms-switch" @click="updateSetting({ 'player.explorationMode': !playerState.explorationMode })"><span class="ms-switch-knob" /></button>
+            </div>
+            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-[13.5px] text-[var(--ms-text)] flex items-center gap-1.5">探索档位<HelpTip text="温和每5首原曲混入1首，中等每3首混入1首，积极每1首混入1首。队列末尾不足间隔时仍可混入，候选不足时减少数量" /></span>
+              <div class="ms-segmented"><button v-for="level in EXPLORATION_LEVELS" :key="level.id" type="button" class="ms-segmented-item" :data-active="playerState.explorationLevel === level.id" @click="updateSetting({ 'player.explorationLevel': level.id })">{{ level.label }}</button></div>
+            </div>
+            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-[13.5px] text-[var(--ms-text)] flex items-center gap-1.5">参考条件<HelpTip text="可多选，至少保留一项。合并各条件的候选歌曲，再去重并随机混入；分类歌单每批随机抽取已选标签" /></span>
+              <div role="group" aria-label="探索参考条件" class="flex flex-wrap gap-2"><button v-for="basis in EXPLORATION_BASES" :key="basis.id" type="button" :aria-pressed="playerState.explorationBases.includes(basis.id)" class="px-3 py-1.5 rounded-lg border text-[12px] transition-colors" :class="playerState.explorationBases.includes(basis.id) ? 'border-[var(--ms-accent)] bg-[var(--ms-accent-soft)] text-[var(--ms-accent)]' : 'border-[var(--ms-hairline)] text-[var(--ms-muted)]'" @click="toggleExplorationBasis(basis.id)">{{ basis.label }}</button></div>
+            </div>
+            <div v-for="group in explorationTagGroups" :key="group.key" class="px-5 py-3.5 space-y-3">
+              <span class="text-[13.5px] text-[var(--ms-text)] flex items-center gap-1.5">{{ group.label }}<HelpTip text="可多选，从音源对应分类的歌单中获取歌曲。分类尚未选择时不会参与探索" /></span>
+              <div role="group" :aria-label="'探索' + group.label" class="flex flex-wrap gap-2"><button v-for="tag in group.options" :key="tag" type="button" :aria-pressed="playerState.explorationTags[group.key].includes(tag)" class="px-3 py-1 rounded-full border text-[12px] transition-colors" :class="playerState.explorationTags[group.key].includes(tag) ? 'border-[var(--ms-accent)] bg-[var(--ms-accent-soft)] text-[var(--ms-accent)]' : 'border-[var(--ms-hairline)] text-[var(--ms-muted)]'" @click="toggleExplorationTag(group.key, tag)">{{ tag }}</button></div>
+            </div>
+            <div v-if="playerState.explorationBases.includes('keyword')" class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-[13.5px] text-[var(--ms-text)] flex items-center gap-1.5">关键词<HelpTip text="按文字搜索歌曲，可填写歌名或其他搜索词。风格探索请使用上面的曲风分类" /></span>
+              <input v-model="explorationKeyword" aria-label="探索关键词" maxlength="80" placeholder="填写搜索词" class="w-60 max-w-full h-9 px-3 rounded-lg border border-[var(--ms-hairline)] bg-[var(--ms-surface)] text-[12px] text-[var(--ms-text)] outline-none focus:border-[var(--ms-accent)]" @change="saveExplorationKeyword" @keydown.enter="saveExplorationKeyword" />
+            </div>
+          </section>
           <!-- Playback Quality & Behavior -->
           <section class="ms-card rounded-[14px] overflow-hidden divide-y divide-[var(--ms-hairline)]">
             <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -3648,8 +3792,9 @@ onUnmounted(() => {
               <div class="text-[14px] font-semibold text-[var(--ms-text)]">Enjo Music <span class="ml-1 text-[12px] font-normal text-[var(--ms-muted)]">当前版本 v{{ appStore.appInfo?.version || '—' }}</span></div>
               <p v-if="updates.message" role="status" class="mt-1 text-[12px] text-[var(--ms-muted)]">{{ updates.message }}</p>
             </div>
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
               <button v-if="updates.available" class="ms-pill-primary h-8 px-4 text-[12px]" :disabled="updates.busy" @click="installRelease()">{{ updates.available.installable ? '立即更新' : '前往发布页' }}</button>
+              <button class="ms-pill-secondary h-8 px-4 text-[12px]" @click="openLatestRelease()">下载最新版</button>
               <button class="ms-pill-secondary h-8 px-4 text-[12px]" :disabled="updates.busy" @click="checkUpdates()">检查更新</button>
             </div>
           </div>
@@ -3669,6 +3814,14 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.settings-tabs {
+  touch-action: pan-y;
+  cursor: grab;
+}
+.settings-tabs.is-dragging,
+.settings-tabs.is-dragging button {
+  cursor: grabbing;
+}
 .tab-marker {
   transition: transform 300ms cubic-bezier(.2,.8,.2,1), width 250ms ease, translate 150ms ease-out;
 }

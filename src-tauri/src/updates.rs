@@ -52,6 +52,35 @@ fn installer(asset: &Asset) -> bool {
             .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+fn release_version(release: &Release) -> Result<Version, String> {
+    let tag = release.tag_name.trim().trim_start_matches(['v', 'V']);
+    if let Ok(version) = Version::parse(tag) {
+        return Ok(version);
+    }
+    // Older releases use tags such as v0.01, while their installer names
+    // contain the actual application version (Enjo.Music_0.0.1_x64-setup.exe).
+    // Do not reinterpret v0.01 as 0.1.0 and offer an accidental downgrade.
+    let pattern = regex::Regex::new(
+        r"(?i)(?:^|[_-])([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?)[_-](?:x64|arm64|x86)-setup\.exe$",
+    )
+    .expect("valid installer version pattern");
+    let mut version = None;
+    for asset in &release.assets {
+        if !asset.browser_download_url.starts_with(DOWNLOAD)
+            || !asset.name.to_ascii_lowercase().contains("enjo")
+        {
+            continue;
+        }
+        let Some(captures) = pattern.captures(&asset.name) else { continue };
+        let Ok(candidate) = Version::parse(&captures[1]) else { continue };
+        if version.as_ref().is_some_and(|known| known != &candidate) {
+            return Err("发布安装包版本不一致，请前往最新发布页下载".into());
+        }
+        version = Some(candidate);
+    }
+    version.ok_or_else(|| "无法识别发布版本，请前往最新发布页下载".into())
+}
+
 async fn latest() -> Result<Option<(ReleaseStatus, Option<Asset>)>, String> {
     let client = reqwest::Client::builder()
         .user_agent("Enjo-Music-Update")
@@ -82,8 +111,7 @@ async fn latest() -> Result<Option<(ReleaseStatus, Option<Asset>)>, String> {
     if release.draft || release.prerelease {
         return Ok(None);
     }
-    let version = Version::parse(release.tag_name.trim().trim_start_matches(['v', 'V']))
-        .map_err(|_| "发布标签格式无法识别")?;
+    let version = release_version(&release)?;
     let current = Version::parse(env!("CARGO_PKG_VERSION")).map_err(|_| "当前版本格式无法识别")?;
     let mut candidates = release.assets.into_iter().filter(installer);
     let mut asset = candidates.next();
@@ -181,4 +209,51 @@ pub async fn install_release(
         .spawn()
         .map_err(|_| "无法启动安装程序，请前往发布页更新")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release(tag: &str, names: &[&str]) -> Release {
+        Release {
+            tag_name: tag.into(),
+            assets: names.iter().map(|name| Asset {
+                name: (*name).into(),
+                browser_download_url: format!("{DOWNLOAD}{tag}/{name}"),
+                digest: None, size: 1,
+            }).collect(),
+            draft: false, prerelease: false,
+        }
+    }
+
+    #[test]
+    fn standard_release_tag() {
+        for tag in ["v0.0.3", "V0.0.3", "0.0.3", " v0.0.3 "] {
+            assert_eq!(release_version(&release(tag, &[])).unwrap(), Version::new(0, 0, 3));
+        }
+    }
+
+    #[test]
+    fn legacy_tag_uses_installer_version_without_downgrading() {
+        let version = release_version(&release("v0.01", &["Enjo.Music_0.0.1_x64-setup.exe"])).unwrap();
+        assert_eq!(version, Version::new(0, 0, 1));
+        assert!(version < Version::new(0, 0, 2));
+    }
+
+    #[test]
+    fn future_versions_and_architectures() {
+        for name in ["Enjo.Music_0.1.0_x64-setup.exe", "Enjo-Music-0.1.0-arm64-setup.exe", "Enjo.Music_0.1.0_x86-setup.exe"] {
+            assert_eq!(release_version(&release("latest", &[name])).unwrap(), Version::new(0, 1, 0));
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_untrusted_fallback() {
+        assert!(release_version(&release("v0.01", &[])).is_err());
+        assert!(release_version(&release("v0.01", &["Enjo.Music_0.0.1_x64-setup.exe", "Enjo.Music_0.0.2_arm64-setup.exe"])).is_err());
+        let mut untrusted = release("v0.01", &["Enjo.Music_0.0.1_x64-setup.exe"]);
+        untrusted.assets[0].browser_download_url = "https://example.com/installer.exe".into();
+        assert!(release_version(&untrusted).is_err());
+    }
 }

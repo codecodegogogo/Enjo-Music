@@ -1174,6 +1174,14 @@ function setupGlass() {
   ro.observe(host)
 
   host.addEventListener('glass-measure', dirty)
+  const refreshBackdrop = () => {
+    clearTimeout(page.timer)
+    page.timer = 0
+    page.stale = true
+    view.repaint = true
+    dirty()
+  }
+  host.addEventListener('glass-backdrop-refresh', refreshBackdrop)
 
   const mo = new MutationObserver(dirty)
   mo.observe(host, {
@@ -1215,6 +1223,7 @@ function setupGlass() {
     io.disconnect()
     ro.disconnect()
     host.removeEventListener('glass-measure', dirty)
+    host.removeEventListener('glass-backdrop-refresh', refreshBackdrop)
     mo.disconnect()
     window.removeEventListener('scroll', onScroll, { capture: true })
     target.removeEventListener('pointerdown', onDown)

@@ -545,6 +545,7 @@ function cancelCreateList() {
         >
           <GlassLayer
             v-if="isLiquidGlass"
+            backdrop=".ms-workspace-shell"
             material="clear"
             surface="hybrid"
             :tint="0.78"
@@ -671,6 +672,7 @@ function cancelCreateList() {
           >
             <GlassLayer
               v-if="isLiquidGlass"
+              backdrop=".ms-workspace-shell"
               material="clear"
               surface="hybrid"
               :tint="0.78"

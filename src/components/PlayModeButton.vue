@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import PlayModeIcon from '@/components/PlayModeIcon.vue'
 import { computed, onUnmounted, ref } from 'vue'
-import { Repeat, Repeat1, Shuffle } from 'lucide-vue-next'
 import { player, playerState } from '@/core/player'
 import { updateSetting } from '@/core/store'
 import type { PlayMode } from '@/types/lx'
@@ -42,21 +42,8 @@ const modeMeta = computed(() => {
   }
 })
 
-const buttonClass = computed(() => {
-  if (props.variant === 'detail') {
-    return 'w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.1] transition-all active:scale-90'
-  }
-  if (props.variant === 'stage') {
-    return 'w-8 h-8 rounded-full flex items-center justify-center text-white/72 hover:text-white hover:bg-white/[0.1] transition-colors'
-  }
-  return 'ms-icon-btn w-8 h-8 text-[var(--ms-muted)] hover:text-[var(--ms-text)]'
-})
-
-const iconClass = computed(() => {
-  if (props.variant === 'detail') return 'w-[16px] h-[16px]'
-  if (props.variant === 'stage') return 'w-[14.5px] h-[14.5px]'
-  return 'w-[15px] h-[15px]'
-})
+const buttonClass = computed(() => 'ms-player-tool ms-icon-btn' + (props.variant === 'bar' ? ' ms-player-tool--compact' : ' ms-player-tool--overlay'))
+const iconClass = computed(() => props.variant === 'bar' ? 'w-4 h-4' : 'w-[18px] h-[18px]')
 
 function handleCycle() {
   const next = player.cyclePlayMode()
@@ -83,26 +70,7 @@ onUnmounted(() => {
       :aria-label="`${modeMeta.label}（点击切换播放模式）`"
       @click="handleCycle"
     >
-      <Repeat v-if="normalizedMode === 'listLoop'" :class="iconClass" />
-      <Repeat1 v-else-if="normalizedMode === 'singleLoop'" :class="iconClass" />
-      <Shuffle v-else-if="normalizedMode === 'random'" :class="iconClass" />
-      <!-- QQ Music style Sequential Play (顺序播放) icon -->
-      <svg
-        v-else
-        :class="iconClass"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M4 8h15" />
-        <path d="m15 4 4 4-4 4" />
-        <path d="M4 16h15" />
-        <path d="m15 12 4 4-4 4" />
-      </svg>
+      <PlayModeIcon :mode="normalizedMode" :class="iconClass" />
     </button>
 
     <Transition name="popover-pop">

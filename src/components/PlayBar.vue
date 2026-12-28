@@ -1,36 +1,30 @@
 <script setup lang="ts">
+import PlayerVolumeIcon from '@/components/PlayerVolumeIcon.vue'
+import PlayerTransportIcon from '@/components/PlayerTransportIcon.vue'
+import DesktopLyricButton from '@/components/DesktopLyricButton.vue'
+import FavoriteButton from '@/components/FavoriteButton.vue'
+import CommentButton from '@/components/CommentButton.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  Volume2,
-  Volume1,
-  VolumeX,
-  Heart,
   ListMusic,
   ChevronUp,
   Music,
   Loader2,
 } from 'lucide-vue-next'
 import PlayModeButton from '@/components/PlayModeButton.vue'
+import ExplorationModeButton from '@/components/ExplorationModeButton.vue'
 import GlassLayer from '@/components/liquid-glass/GlassLayer.vue'
 import { followGlass, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import { formatPlayTime } from '@/shims/utils-index'
-import { getLocalAudioFormatLabel, isLosslessAudioFormat } from '@/core/music'
+import QualityButton from '@/components/QualityButton.vue'
 import { player, playerState } from '@/core/player'
 import {
   appStore,
-  toggleDesktopLyric,
-  toggleLoveMusic,
   updateSetting,
 } from '@/core/store'
 
-const QUALITY_OPTIONS = [
-  { value: '128k', label: '标准音质', detail: '128k · MP3' },
-  { value: '320k', label: '高品音质', detail: '320k · MP3' },
-  { value: 'flac', label: '无损音质', detail: 'FLAC' },
-  { value: 'flac24bit', label: 'Hi-Res', detail: '24bit · FLAC' },
-]
-
-const isLiquidGlass = computed(() => appStore.uiStyle === 'liquid-glass')
+const props = withDefaults(defineProps<{ stage?: boolean }>(), { stage: false })
+const isLiquidGlass = computed(() => !props.stage && appStore.uiStyle === 'liquid-glass')
 const playbarHostRef = ref<HTMLElement | null>(null)
 let glassRefreshTimer: number | null = null
 
@@ -122,8 +116,8 @@ const isDraggingProgress = ref(false)
 const dragProgressValue = ref(0)
 const volumePopoverOpen = ref(false)
 const volumePopoverRef = ref<HTMLElement | null>(null)
-const qualityPopoverOpen = ref(false)
-const qualityPopoverRef = ref<HTMLElement | null>(null)
+
+
 const wheelHintVisible = ref(false)
 let wheelHintTimer: number | null = null
 
@@ -144,49 +138,24 @@ const artistDurationSec = ref(8)
 
 let textResizeObserver: ResizeObserver | null = null
 
-const localFormatBadge = computed(() => {
-  const label = getLocalAudioFormatLabel(playerState.currentMusic)
-  if (!label) return null
-  return {
-    label,
-    lossless: isLosslessAudioFormat(label),
-  }
-})
-
-const qualityPill = computed<{ label: string; title: string; accent?: 'lossless' | 'local' } | null>(() => {
-  const music = playerState.currentMusic
-  if (!music) return null
-  if (music.source === 'local') {
-    if (localFormatBadge.value) {
-      return {
-        label: localFormatBadge.value.label,
-        title: `本地音频 · ${localFormatBadge.value.label}（点击选择在线优先音质）`,
-        accent: localFormatBadge.value.lossless ? 'lossless' : 'local',
-      }
-    }
-    return {
-      label: 'LOCAL',
-      title: '本地音频（点击选择在线优先音质）',
-      accent: 'local',
-    }
-  }
-  const raw = (playerState.actualQuality || playerState.quality || '').trim().toLowerCase()
-  if (!raw) return null
-  if (raw === 'flac24bit') {
-    return { label: 'Hi-Res', title: 'Hi-Res 24bit 无损音质（点击切换优先音质）', accent: 'lossless' }
-  }
-  if (raw === 'flac') {
-    return { label: 'FLAC', title: '无损 FLAC 音质（点击切换优先音质）', accent: 'lossless' }
-  }
-  return { label: raw, title: `当前音质 ${raw.toUpperCase()}（点击切换优先音质）` }
-})
-
 const subtitleText = computed(() => {
   if (playerState.status !== 'error' && playerState.statusText) {
     return playerState.statusText
   }
+  if (playerState.status !== 'error' && playerState.explorationStatusText) {
+    return playerState.explorationStatusText
+  }
   return playerState.currentMusic?.singer || '未知歌手'
 })
+let explorationNoticeTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => [subtitleText.value, playerState.explorationStatusText, playerState.explorationPending, playerState.status], () => {
+  clearTimeout(explorationNoticeTimer)
+  const notice = playerState.explorationStatusText
+  if (!notice || playerState.explorationPending || playerState.status === 'error' || subtitleText.value !== notice) return
+  explorationNoticeTimer = setTimeout(() => {
+    if (playerState.explorationStatusText === notice) playerState.explorationStatusText = ''
+  }, 5000)
+}, { immediate: true })
 
 function measureMarquee(
   viewport: HTMLElement | null,
@@ -241,10 +210,6 @@ const progressPercent = computed(() => {
 const effectiveVolume = computed(() => (playerState.isMute ? 0 : playerState.volume))
 const volumePercent = computed(() => Math.round(effectiveVolume.value * 100))
 
-const isLoved = computed(() =>
-  playerState.currentMusic ? appStore.loveIds.has(playerState.currentMusic.id) : false,
-)
-
 function onSeekInput(e: Event) {
   isDraggingProgress.value = true
   dragProgressValue.value = Number((e.target as HTMLInputElement).value)
@@ -263,11 +228,6 @@ function onVolumeInput(e: Event) {
 
 function onVolumeCommit() {
   void updateSetting({ 'player.volume': playerState.volume, 'player.isMute': playerState.isMute })
-}
-
-function selectQuality(quality: string) {
-  qualityPopoverOpen.value = false
-  void updateSetting({ 'player.quality': quality })
 }
 
 function onSpeakerWheel(e: WheelEvent) {
@@ -293,13 +253,6 @@ function handleDocumentClick(e: MouseEvent) {
   ) {
     volumePopoverOpen.value = false
   }
-  if (
-    qualityPopoverOpen.value &&
-    qualityPopoverRef.value &&
-    !qualityPopoverRef.value.contains(e.target as Node)
-  ) {
-    qualityPopoverOpen.value = false
-  }
 }
 
 onMounted(() => {
@@ -324,6 +277,7 @@ watch([titleViewportRef, artistViewportRef], ([tEl, aEl], [prevT, prevA]) => {
 })
 
 onUnmounted(() => {
+  clearTimeout(explorationNoticeTimer)
   document.removeEventListener('mousedown', handleDocumentClick)
   if (textResizeObserver) {
     textResizeObserver.disconnect()
@@ -337,7 +291,9 @@ onUnmounted(() => {
 <template>
   <footer
     :class="
-      isLiquidGlass
+      stage
+        ? 'playbar-stage relative z-20 w-full h-[84px] px-5 select-none'
+        : isLiquidGlass
         ? 'absolute bottom-3 left-4 right-4 z-20 pointer-events-none flex justify-center select-none'
         : 'absolute bottom-0 left-0 right-0 z-20 h-[84px] px-5 ms-glass-edge border-t border-[var(--ms-hairline)] select-none'
     "
@@ -367,6 +323,7 @@ onUnmounted(() => {
       >
         <!-- First child MUST be GlassLayer when liquid-glass style is active -->
         <GlassLayer
+          backdrop=".ms-workspace-shell"
           v-if="isLiquidGlass"
           material="tinted"
           surface="hybrid"
@@ -378,9 +335,9 @@ onUnmounted(() => {
           :optics="PLAYBAR_OPTICS"
         />
 
-        <div class="relative z-[1] h-full flex items-center justify-between gap-3">
-        <!-- Left: Cover + Fixed-Width Independent Scrolling Title/Artist -->
-        <div class="flex-1 basis-0 min-w-[174px] flex items-center overflow-hidden">
+        <div class="playbar-layout relative z-[1] h-full">
+        <!-- Left: Cover + Flexible Independent Scrolling Title/Artist -->
+        <div class="playbar-track min-w-0 flex items-center gap-2">
           <template v-if="!playerState.currentMusic">
             <div
               class="bg-[var(--ms-hover)] flex items-center justify-center shrink-0"
@@ -392,9 +349,10 @@ onUnmounted(() => {
           </template>
 
           <template v-else>
-            <button
-              type="button"
-              class="group flex items-center gap-3 min-w-0 shrink-0 text-left focus:outline-none cursor-pointer"
+            <div
+              class="group flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+              role="group"
+              aria-label="正在播放"
               title="打开正在播放"
               @click="appStore.showPlayDetail = true"
             >
@@ -419,8 +377,8 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- Fixed-Width Two-Row Track Meta (never squeezes center controls) -->
-              <div class="w-[116px] sm:w-[138px] lg:w-[164px] shrink-0 overflow-hidden flex flex-col justify-center gap-0.5">
+              <!-- Two-Row Track Meta expands into available space, up to the marked title width -->
+              <div class="relative flex-1 min-w-0 max-w-[220px] flex flex-col justify-center gap-0.5">
                 <!-- Row 1: Song Title (independent marquee on overflow) -->
                 <div
                   ref="titleViewportRef"
@@ -459,126 +417,89 @@ onUnmounted(() => {
 
                 <!-- Row 2: Singer or Buffering Status (independent marquee on overflow) -->
                 <div
-                  ref="artistViewportRef"
-                  class="relative w-full overflow-hidden whitespace-nowrap leading-[1.3]"
-                  :class="isArtistOverflowing ? 'playbar-marquee-mask' : ''"
+                  class="relative w-full min-w-0 flex items-center gap-1.5 whitespace-nowrap leading-[1.3]"
                 >
                   <div
-                    :key="`a-${playerState.currentMusic.id}-${subtitleText}`"
-                    class="inline-flex items-baseline whitespace-nowrap"
-                    :class="isArtistOverflowing ? 'playbar-marquee-track' : ''"
-                    :style="
-                      isArtistOverflowing
-                        ? {
-                            '--marquee-shift': `${artistShiftPx}px`,
-                            '--marquee-duration': `${artistDurationSec}s`,
-                          }
-                        : undefined
-                    "
+                    ref="artistViewportRef"
+                    class="relative min-w-0 flex-[0_1_auto] overflow-hidden whitespace-nowrap"
                   >
-                    <span
-                      ref="artistMeasureRef"
-                      class="text-[12px] font-normal text-[var(--ms-muted)] whitespace-nowrap"
+                    <div
+                      :key="`a-${playerState.currentMusic.id}-${subtitleText}`"
+                      class="inline-flex items-baseline whitespace-nowrap"
+                      :class="isArtistOverflowing ? 'playbar-marquee-track' : ''"
+                      :style="
+                        isArtistOverflowing
+                          ? {
+                              '--marquee-shift': `${artistShiftPx}px`,
+                              '--marquee-duration': `${artistDurationSec}s`,
+                            }
+                          : undefined
+                      "
                     >
-                      {{ subtitleText }}
-                    </span>
-                    <span
-                      v-if="isArtistOverflowing"
-                      aria-hidden="true"
-                      class="text-[12px] font-normal text-[var(--ms-muted)] whitespace-nowrap"
-                      :style="{ paddingLeft: `${MARQUEE_GAP_PX}px` }"
-                    >
-                      {{ subtitleText }}
-                    </span>
+                      <span
+                        ref="artistMeasureRef"
+                        class="text-[12px] font-normal text-[var(--ms-muted)] whitespace-nowrap"
+                      >
+                        {{ subtitleText }}
+                      </span>
+                      <span
+                        v-if="isArtistOverflowing"
+                        aria-hidden="true"
+                        class="text-[12px] font-normal text-[var(--ms-muted)] whitespace-nowrap"
+                        :style="{ paddingLeft: `${MARQUEE_GAP_PX}px` }"
+                      >
+                        {{ subtitleText }}
+                      </span>
+                    </div>
                   </div>
+
+                  <QualityButton :overlay="stage" class="pl-1" />
                 </div>
               </div>
-            </button>
+            </div>
           </template>
         </div>
 
         <!-- Center: Focused Transport Controls + Glowing Comet Scrubber -->
-        <div class="w-full max-w-[468px] min-w-[272px] flex flex-col items-center justify-center gap-1 shrink">
-          <!-- Controls Row: Heart (left) | Prev / Play-Pause / Next (center) | PlayMode (right) -->
-          <div class="w-full max-w-[260px] grid grid-cols-[1fr_auto_1fr] items-center">
-            <div class="flex items-center justify-end pr-2.5">
-              <!-- Favorite Heart Button (left of Previous) -->
-              <button
-                type="button"
-                class="ms-icon-btn w-8 h-8 shrink-0 transition-transform cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                :style="{ color: isLoved ? 'var(--ms-accent)' : 'var(--ms-muted)' }"
-                :disabled="!playerState.currentMusic"
-                :title="isLoved ? '取消收藏' : '收藏'"
-                :aria-label="isLoved ? '取消收藏' : '收藏'"
-                data-playbar-heart="true"
-                @click="playerState.currentMusic && toggleLoveMusic(playerState.currentMusic)"
-              >
-                <Heart class="w-[16px] h-[16px]" :class="isLoved ? 'fill-current' : ''" />
-              </button>
-            </div>
-
+        <div class="playbar-transport w-full min-w-0 flex flex-col items-center justify-center gap-1">
+          <div class="flex items-center justify-center">
             <div class="flex items-center justify-center gap-3">
               <!-- Previous (Double Left-Pointing Solid Arrows) -->
               <button
                 type="button"
-                class="ms-icon-btn w-8 h-8 text-[var(--ms-text)] cursor-pointer"
+                class="ms-icon-btn w-9 h-9 text-[var(--ms-text)] cursor-pointer"
                 title="上一首"
                 aria-label="上一首"
                 @click="player.prev()"
               >
-                <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M11.6 6.85a1.1 1.1 0 0 0-1.69-.92L2.88 11.08a1.1 1.1 0 0 0 0 1.84l7.03 5.15a1.1 1.1 0 0 0 1.69-.92V6.85Zm9.5 0a1.1 1.1 0 0 0-1.69-.92l-7.03 5.15a1.1 1.1 0 0 0 0 1.84l7.03 5.15a1.1 1.1 0 0 0 1.69-.92V6.85Z" />
-                </svg>
+                <PlayerTransportIcon action="previous" class="w-5 h-5" />
               </button>
 
               <!-- Play / Pause (Clean bold rounded bars / triangle) -->
               <button
                 type="button"
-                class="ms-icon-btn w-9 h-9 text-[var(--ms-text)] cursor-pointer"
+                class="ms-icon-btn w-11 h-11 text-[var(--ms-text)] cursor-pointer"
                 title="播放 / 暂停 (Space)"
                 aria-label="播放 / 暂停"
                 @click="player.togglePlay()"
               >
-                <Loader2 v-if="playerState.status === 'loading'" class="w-5 h-5 animate-spin" />
-                <svg
-                  v-else-if="playerState.status === 'playing'"
-                  class="w-[22px] h-[22px]"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <rect x="6" y="4.2" width="4.4" height="15.6" rx="1.6" />
-                  <rect x="13.6" y="4.2" width="4.4" height="15.6" rx="1.6" />
-                </svg>
-                <svg
-                  v-else
-                  class="w-[22px] h-[22px] ml-0.5"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <path d="M7.4 4.7a1.4 1.4 0 0 0-2.1 1.21v12.18a1.4 1.4 0 0 0 2.1 1.21l10.82-6.09a1.4 1.4 0 0 0 0-2.42L7.4 4.7Z" />
-                </svg>
+                <Loader2 v-if="playerState.status === 'loading'" class="w-6 h-6 animate-spin" />
+                <PlayerTransportIcon action="pause" v-else-if="playerState.status === 'playing'" class="w-7 h-7" />
+                <PlayerTransportIcon action="play" v-else class="w-7 h-7 ml-0.5" />
               </button>
 
               <!-- Next (Double Right-Pointing Solid Arrows) -->
               <button
                 type="button"
-                class="ms-icon-btn w-8 h-8 text-[var(--ms-text)] cursor-pointer"
+                class="ms-icon-btn w-9 h-9 text-[var(--ms-text)] cursor-pointer"
                 title="下一首"
                 aria-label="下一首"
                 @click="player.next()"
               >
-                <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M12.4 6.85a1.1 1.1 0 0 1 1.69-.92l7.03 5.15a1.1 1.1 0 0 1 0 1.84l-7.03 5.15a1.1 1.1 0 0 1-1.69-.92V6.85Zm-9.5 0a1.1 1.1 0 0 1 1.69-.92l7.03 5.15a1.1 1.1 0 0 1 0 1.84l-7.03 5.15a1.1 1.1 0 0 1-1.69-.92V6.85Z" />
-                </svg>
+                <PlayerTransportIcon action="next" class="w-5 h-5" />
               </button>
             </div>
 
-            <div class="flex items-center justify-start pl-2.5">
-              <!-- Single 4-Mode Cycle Button (symmetric right of Next) -->
-              <PlayModeButton variant="bar" />
-            </div>
           </div>
 
           <!-- Scrubber Row -->
@@ -644,121 +565,30 @@ onUnmounted(() => {
               {{ formatPlayTime(playerState.duration) }}
             </span>
           </div>
+
         </div>
 
-        <!-- Right: Quality Pill + Desktop Lyric + Queue + Volume -->
-        <div class="flex-1 basis-0 min-w-[168px] flex items-center justify-end gap-1.5">
-          <!-- Quality Badge Pill -->
-          <div v-if="qualityPill" ref="qualityPopoverRef" class="relative shrink-0">
-            <button
-              type="button"
-              class="h-[23px] px-2.5 rounded-full text-[11px] font-semibold tracking-[0.01em] tnum transition-colors shrink-0 cursor-pointer border"
-              :class="[
-                qualityPill.accent === 'lossless'
-                  ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/18'
-                  : qualityPill.accent === 'local'
-                    ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20 hover:bg-sky-500/16'
-                    : 'bg-[var(--ms-press)] text-[var(--ms-muted)] border-[var(--ms-hairline)] hover:text-[var(--ms-text)]',
-                qualityPopoverOpen ? 'ring-2 ring-[var(--ms-accent-ring)]' : '',
-              ]"
-              :title="qualityPill.title"
-              aria-label="选择优先音质"
-              aria-haspopup="listbox"
-              :aria-expanded="qualityPopoverOpen"
-              @click="qualityPopoverOpen = !qualityPopoverOpen"
-            >
-              {{ qualityPill.label }}
-            </button>
+        <!-- Right: Favorite / Play Mode / Exploration / Comments / Lyrics / Volume / Queue -->
+        <div class="playbar-tools flex items-center justify-end gap-1" role="group" aria-label="播放辅助功能">
+          <FavoriteButton :music="playerState.currentMusic" compact data-playbar-heart="true" />
+          <PlayModeButton variant="bar" />
+          <ExplorationModeButton />
 
-            <Transition name="popover-pop">
-              <div
-                v-if="qualityPopoverOpen"
-                role="listbox"
-                aria-label="优先音质"
-                class="absolute bottom-full right-0 mb-2 w-[190px] p-1.5 rounded-[12px] ms-popover-panel z-40"
-              >
-                <div class="px-2.5 pt-1.5 pb-2 text-[11px] font-medium text-[var(--ms-muted)]">
-                  在线优先音质
-                </div>
-                <button
-                  v-for="option in QUALITY_OPTIONS"
-                  :key="option.value"
-                  type="button"
-                  role="option"
-                  :aria-selected="playerState.quality === option.value"
-                  class="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[8px] text-left transition-colors"
-                  :class="
-                    playerState.quality === option.value
-                      ? 'bg-[var(--ms-accent-soft)] text-[var(--ms-accent)]'
-                      : 'text-[var(--ms-text)] hover:bg-[var(--ms-hover)]'
-                  "
-                  @click="selectQuality(option.value)"
-                >
-                  <span class="text-[12px] font-medium">{{ option.label }}</span>
-                  <span class="text-[10.5px] text-[var(--ms-muted)]">{{ option.detail }}</span>
-                </button>
-              </div>
-            </Transition>
-          </div>
-
-          <!-- Desktop Lyric Toggle ("词") -->
-          <button
-            type="button"
-            class="ms-icon-btn w-8 h-8 text-[13.5px] font-semibold leading-none transition-colors shrink-0 cursor-pointer"
-            :class="
-              appStore.desktopLyricOpen
-                ? 'text-[var(--ms-accent)] bg-[var(--ms-accent-soft)]'
-                : 'text-[var(--ms-muted)] hover:text-[var(--ms-text)]'
-            "
-            :title="appStore.desktopLyricOpen ? '关闭桌面歌词' : '开启桌面歌词'"
-            :aria-label="appStore.desktopLyricOpen ? '关闭桌面歌词' : '开启桌面歌词'"
-            :aria-pressed="appStore.desktopLyricOpen"
-            data-desktop-lyric-toggle="true"
-            @click="toggleDesktopLyric()"
-          >
-            词
-          </button>
-
-          <!-- Queue Drawer Toggle -->
-          <button
-            type="button"
-            class="relative ms-icon-btn w-8 h-8 shrink-0 cursor-pointer"
-            :style="{ color: appStore.showQueueDrawer ? 'var(--ms-accent)' : 'var(--ms-muted)' }"
-            :title="
-              playerState.queue.length > 0
-                ? `播放队列（${playerState.queue.length} 首）`
-                : '播放队列'
-            "
-            aria-label="播放队列"
-            @click="appStore.showQueueDrawer = !appStore.showQueueDrawer"
-          >
-            <ListMusic class="w-[16.5px] h-[16.5px]" />
-            <span
-              v-if="playerState.queue.length > 0"
-              class="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full text-[9px] font-semibold leading-[14px] text-center tnum pointer-events-none"
-              :class="
-                appStore.showQueueDrawer
-                  ? 'bg-[var(--ms-accent)] text-white'
-                  : 'bg-[var(--ms-press)] text-[var(--ms-muted)]'
-              "
-            >
-              {{ playerState.queue.length > 99 ? '99+' : playerState.queue.length }}
-            </span>
-          </button>
+          <CommentButton />
+          <DesktopLyricButton :overlay="stage" />
 
           <!-- Volume Button + Vertical Liquid Glass Popover + Wheel Support -->
           <div ref="volumePopoverRef" class="relative flex items-center shrink-0" @wheel="onSpeakerWheel">
             <button
               type="button"
-              class="ms-icon-btn w-8 h-8 text-[var(--ms-muted)] hover:text-[var(--ms-text)] cursor-pointer"
-              :class="volumePopoverOpen ? 'bg-[var(--ms-press)] text-[var(--ms-text)]' : ''"
+              class="ms-player-tool ms-icon-btn cursor-pointer"
+              :data-active="volumePopoverOpen"
               :title="`音量 ${volumePercent}%（滚轮调节）`"
               aria-label="音量"
+              :aria-expanded="volumePopoverOpen"
               @click="volumePopoverOpen = !volumePopoverOpen"
             >
-              <VolumeX v-if="playerState.isMute || playerState.volume === 0" class="w-[17px] h-[17px]" />
-              <Volume1 v-else-if="playerState.volume < 0.45" class="w-[17px] h-[17px]" />
-              <Volume2 v-else class="w-[17px] h-[17px]" />
+              <PlayerVolumeIcon class="w-[18px] h-[18px]" :volume="playerState.volume" :muted="playerState.isMute" />
             </button>
 
             <!-- Wheel Percentage Hint Pill -->
@@ -798,6 +628,7 @@ onUnmounted(() => {
                   "
                 >
                   <GlassLayer
+                    backdrop=".ms-workspace-shell"
                     v-if="isLiquidGlass"
                     material="tinted"
                     surface="hybrid"
@@ -845,14 +676,29 @@ onUnmounted(() => {
                     class="relative z-[1] ms-icon-btn w-7 h-7 text-[var(--ms-muted)] hover:text-[var(--ms-text)] cursor-pointer"
                     :title="playerState.isMute ? '取消静音' : '静音'"
                     @click="player.toggleMute(); onVolumeCommit()"
-                  >
-                    <VolumeX v-if="playerState.isMute || playerState.volume === 0" class="w-3.5 h-3.5" />
-                    <Volume2 v-else class="w-3.5 h-3.5" />
+                   :aria-label="playerState.isMute ? '取消静音' : '静音'">
+                    <PlayerVolumeIcon class="w-4 h-4" :volume="playerState.volume" :muted="playerState.isMute" />
                   </button>
                 </div>
               </div>
             </Transition>
           </div>
+          <!-- Queue Drawer Toggle -->
+          <button
+            type="button"
+            class="ms-player-tool ms-icon-btn shrink-0 cursor-pointer"
+            :data-active="appStore.showQueueDrawer"
+            :title="
+              playerState.queue.length > 0
+                ? `播放队列（${playerState.queue.length} 首）`
+                : '播放队列'
+            "
+            aria-label="播放队列"
+            :aria-expanded="appStore.showQueueDrawer"
+            @click="appStore.showQueueDrawer = !appStore.showQueueDrawer"
+          >
+            <ListMusic class="w-[18px] h-[18px]" :stroke-width="1.65" />
+          </button>
         </div>
       </div>
       </div>
@@ -861,6 +707,50 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.playbar-stage {
+  --ms-text: #fff;
+  --ms-muted: rgba(255, 255, 255, .65);
+  --ms-faint: rgba(255, 255, 255, .4);
+  --ms-hover: rgba(255, 255, 255, .08);
+  --ms-press: rgba(255, 255, 255, .16);
+  --ms-hairline: rgba(255, 255, 255, .12);
+  --ms-popover: #25252c;
+  --ms-popover-edge: rgba(255, 255, 255, .15);
+}
+
+.playbar-layout {
+  display: grid;
+  grid-template-columns: minmax(148px, 1fr) minmax(210px, 1.65fr) minmax(248px, 1fr);
+  gap: 16px;
+}
+
+.playbar-tools :deep(.ms-player-tool) {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--ms-muted) !important;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none !important;
+}
+
+.playbar-tools :deep(.ms-player-tool:hover) {
+  color: var(--ms-text) !important;
+}
+
+.playbar-tools :deep(.ms-player-tool[data-active='true']),
+.playbar-tools :deep(.ms-player-tool[aria-pressed='true']) {
+  color: var(--ms-accent) !important;
+}
+
+.playbar-tools :deep([data-exploration-toggle='true'][aria-pressed='true']) {
+  color: #eab308 !important;
+}
+
+@media (max-width: 980px) {
+  .playbar-layout { gap: 10px; }
+}
+
 .playbar-marquee-mask {
   mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 88%, transparent 100%);
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 88%, transparent 100%);

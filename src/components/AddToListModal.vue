@@ -39,7 +39,7 @@ async function handleCreateAndAdd() {
         <!-- Header -->
         <div class="flex items-center justify-between px-5 py-4 border-b border-[var(--ms-hairline)]">
           <div>
-            <h3 class="text-[15px] font-bold tracking-[-0.015em] text-[var(--ms-text)]">
+            <h3 class="ms-dialog-title text-[var(--ms-text)]">
               添加到歌单
             </h3>
             <p class="text-[12px] text-[var(--ms-faint)] mt-0.5 tnum">
@@ -47,10 +47,10 @@ async function handleCreateAndAdd() {
             </p>
           </div>
           <button
-            class="ms-icon-btn w-7 h-7 text-[var(--ms-muted)] hover:text-[var(--ms-text)]"
+            class="ms-player-tool ms-icon-btn"
             title="关闭"
             @click="close"
-          >
+           aria-label="关闭">
             <X class="w-4 h-4" />
           </button>
         </div>

@@ -774,6 +774,7 @@ onBeforeUnmount(() => {
     >
       <!-- First child MUST be GlassLayer; restHeight keeps optics proportioned to the 36px pill -->
       <GlassLayer
+        backdrop=".ms-workspace-shell"
         :material="material"
         :surface="madeSurface"
         :tint="effectiveTint"

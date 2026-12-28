@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PlaylistSurface from '@/components/PlaylistSurface.vue'
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
+import { usePageRequests } from '@/core/pageRequests'
 import { Play, Plus, Disc3, ChevronLeft, ChevronRight, Loader2 } from 'lucide-vue-next'
 import MusicListTable from '@/components/MusicListTable.vue'
 import { getSongListDetail, getSongListMeta, getSongLists } from '@/core/music'
@@ -14,6 +15,8 @@ import {
 } from '@/types/lx'
 
 const activeSource = ref<OnlineSourceId>('kw')
+const scope = usePageRequests('discover')
+let metaRequest = 0, listRequest = 0
 const sortList = ref<Array<{ id: string; name: string }>>([])
 const hotTags = ref<Array<{ id: string; name: string }>>([])
 const activeSortId = ref('')
@@ -24,27 +27,33 @@ const loading = ref(false)
 
 // Detail drill-down state
 const selectedList = ref<SongListItem | null>(null)
-const { tracks: detailTracks, info: detailInfo, loading: detailLoading, hasMore, total, reset, load } = useTrackPages()
+const { tracks: detailTracks, info: detailInfo, loading: detailLoading, hasMore, total, reset, load } = useTrackPages(() => scope.active.value)
 
 async function loadMetaAndLists(source: OnlineSourceId) {
+  if (!scope.active.value) return
+  const current = scope.ticket(), request = ++metaRequest
   reset()
   activeSource.value = source
   selectedList.value = null
   loading.value = true
   try {
     const meta = await getSongListMeta(source)
+    if (!current() || request !== metaRequest) return
     sortList.value = meta.sortList
     hotTags.value = meta.hotTags.slice(0, 14)
     activeSortId.value = meta.sortList[0]?.id || ''
     activeTagId.value = ''
     await fetchLists(1)
   } catch (err) {
-    pushToast('error', `加载歌单分类失败：${err instanceof Error ? err.message : String(err)}`)
-    loading.value = false
+    if (current() && request === metaRequest) pushToast('error', `加载歌单分类失败：${err instanceof Error ? err.message : String(err)}`)
+  } finally {
+    if (request === metaRequest) loading.value = false
   }
 }
 
 async function fetchLists(targetPage = 1) {
+  if (!scope.active.value) return
+  const current = scope.ticket(), request = ++listRequest
   loading.value = true
   page.value = targetPage
   try {
@@ -54,15 +63,16 @@ async function fetchLists(targetPage = 1) {
       activeTagId.value,
       targetPage,
     )
-    lists.value = res.list
+    if (current() && request === listRequest) lists.value = res.list
   } catch (err) {
-    pushToast('error', `加载推荐歌单失败：${err instanceof Error ? err.message : String(err)}`)
+    if (current() && request === listRequest) pushToast('error', `加载推荐歌单失败：${err instanceof Error ? err.message : String(err)}`)
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
 async function openListDetail(item: SongListItem, autoPlay = false) {
+  if (!scope.active.value) return
   selectedList.value = item
   reset(pageNumber => getSongListDetail(item.source, item.id, pageNumber))
   await load(autoPlay ? 'play' : 'more')
@@ -87,9 +97,11 @@ watch(
   { immediate: true },
 )
 
-onMounted(() => {
-  void loadMetaAndLists(activeSource.value)
-})
+watch(scope.active, active => {
+  if (!active) return
+  if (selectedList.value && !detailTracks.value.length) void load()
+  else if (!sortList.value.length || (!selectedList.value && !lists.value.length)) void loadMetaAndLists(activeSource.value)
+}, { immediate: true })
 
 onUnmounted(() => {
   reset()
@@ -131,7 +143,7 @@ onUnmounted(() => {
             </div>
 
             <h1
-              class="text-[26px] lg:text-[32px] font-bold tracking-[-0.025em] text-[var(--ms-text)] leading-tight"
+              class="ms-page-title text-[var(--ms-text)]"
             >
               {{ detailInfo.name || selectedList.name }}
             </h1>
@@ -182,7 +194,7 @@ onUnmounted(() => {
       <!-- Editorial Heading -->
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-[30px] font-bold tracking-[-0.028em] text-[var(--ms-text)] leading-tight">
+          <h1 class="ms-page-title text-[var(--ms-text)]">
             发现歌单
           </h1>
           <p class="text-[13px] text-[var(--ms-muted)] mt-1">

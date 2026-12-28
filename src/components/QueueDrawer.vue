@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { X, Trash2, Music } from 'lucide-vue-next'
+import ExplorationPlanet from '@/components/ExplorationPlanet.vue'
 import { player, playerState } from '@/core/player'
 import { appStore } from '@/core/store'
 import { useWindowedRows } from '@/core/useWindowedRows'
@@ -43,7 +44,7 @@ function clearQueue() {
         <!-- Header -->
         <div class="flex items-center justify-between px-4 py-3.5 border-b border-[var(--ms-hairline)]">
           <div>
-            <h3 class="text-[15px] font-bold tracking-[-0.015em] text-[var(--ms-text)]">
+            <h3 class="ms-dialog-title text-[var(--ms-text)]">
               接下来播放
             </h3>
             <p class="text-[11.5px] text-[var(--ms-faint)] tnum mt-0.5">
@@ -60,10 +61,10 @@ function clearQueue() {
               清空
             </button>
             <button
-              class="ms-icon-btn w-7 h-7 text-[var(--ms-muted)] hover:text-[var(--ms-text)]"
+              class="ms-player-tool ms-icon-btn"
               title="关闭"
               @click="appStore.showQueueDrawer = false"
-            >
+             aria-label="关闭">
               <X class="w-4 h-4" />
             </button>
           </div>
@@ -105,6 +106,7 @@ function clearQueue() {
                 >
                   {{ track.name }}
                 </span>
+                <span v-if="track.meta?._enjoExploration === true" class="inline-flex shrink-0 text-amber-500 dark:text-amber-300" :title="typeof track.meta._enjoExplorationTag === 'string' ? '探索歌曲 · ' + track.meta._enjoExplorationTag : '探索歌曲'" aria-label="探索歌曲" role="img"><ExplorationPlanet class="w-3.5 h-3.5" /></span>
                 <span
                   v-if="playerState.currentMusic?.id === track.id && playerState.status === 'playing'"
                   class="inline-flex shrink-0 items-end gap-[2px] text-[var(--ms-accent)]"

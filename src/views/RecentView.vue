@@ -44,7 +44,7 @@ async function handleClearAll() {
     <div class="relative z-10 pt-[74px] pb-[112px] px-8 lg:px-10">
       <div class="min-w-0 space-y-2.5 pb-6">
           <h1
-            class="text-[30px] font-bold tracking-[-0.028em] text-[var(--ms-text)] leading-tight truncate"
+            class="ms-page-title text-[var(--ms-text)] truncate"
           >
             最近收听
           </h1>

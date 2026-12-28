@@ -14,6 +14,7 @@ const isMaximized = ref(false)
 const controlsHostRef = ref<HTMLElement | null>(null)
 const backHostRef = ref<HTMLElement | null>(null)
 let unlistenResize: (() => void) | null = null
+let disposed = false
 let glassRefreshTimer: number | null = null
 
 const TITLEBAR_PILL_OPTICS: GlassOptics = {
@@ -100,11 +101,14 @@ async function closeWin() {
 onMounted(async () => {
   if (isTauriRuntime()) {
     await syncMaximizedState()
+    if (disposed) return
     try {
       const win = getCurrentWindow()
-      unlistenResize = await win.onResized(() => {
+      const unlisten = await win.onResized(() => {
         void syncMaximizedState()
       })
+      if (disposed) unlisten()
+      else unlistenResize = unlisten
     } catch {
       // ignore
     }
@@ -112,6 +116,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  disposed = true
   if (unlistenResize) unlistenResize()
   if (glassRefreshTimer) window.clearTimeout(glassRefreshTimer)
 })
@@ -142,6 +147,7 @@ onUnmounted(() => {
       >
         <GlassLayer
           v-if="isLiquidGlass"
+          backdrop=".ms-workspace-shell"
           material="clear"
           surface="hybrid"
           :tint="0.78"
@@ -179,6 +185,7 @@ onUnmounted(() => {
       >
         <GlassLayer
           v-if="isLiquidGlass"
+          backdrop=".ms-workspace-shell"
           material="clear"
           surface="hybrid"
           :tint="0.78"

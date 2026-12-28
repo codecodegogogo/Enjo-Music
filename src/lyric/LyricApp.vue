@@ -1,13 +1,10 @@
 <script setup lang="ts">
+import PlayerTransportIcon from '@/components/PlayerTransportIcon.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
   Lock,
   Unlock,
   X,
@@ -1041,7 +1038,7 @@ onUnmounted(() => {
         @mousedown.stop
         @click.stop="sendControl('prev')"
       >
-        <SkipBack class="w-3.5 h-3.5 fill-current" />
+        <PlayerTransportIcon action="previous" class="w-3.5 h-3.5 fill-current" />
       </button>
 
       <button
@@ -1063,8 +1060,8 @@ onUnmounted(() => {
         @click.stop="sendControl('togglePlay')"
       >
         <Loader2 v-if="status === 'loading'" class="w-3.5 h-3.5 animate-spin" />
-        <Pause v-else-if="status === 'playing'" class="w-3.5 h-3.5 fill-current" />
-        <Play v-else class="w-3.5 h-3.5 fill-current translate-x-[0.5px]" />
+        <PlayerTransportIcon action="pause" v-else-if="status === 'playing'" class="w-3.5 h-3.5 fill-current" />
+        <PlayerTransportIcon action="play" v-else class="w-3.5 h-3.5 fill-current translate-x-[0.5px]" />
       </button>
 
       <button
@@ -1074,7 +1071,7 @@ onUnmounted(() => {
         @mousedown.stop
         @click.stop="sendControl('next')"
       >
-        <SkipForward class="w-3.5 h-3.5 fill-current" />
+        <PlayerTransportIcon action="next" class="w-3.5 h-3.5 fill-current" />
       </button>
 
       <span class="w-px h-3.5 bg-white/[0.14] mx-0.5" />

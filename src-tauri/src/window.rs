@@ -199,8 +199,8 @@ mod win32_native {
     }
 
     // Native HKCU Run Registry FFI for Launch-at-Login (zero external crates, no console flash)
-    type HKEY = *mut c_void;
-    const HKEY_CURRENT_USER: HKEY = 0x80000001usize as HKEY;
+    type Hkey = *mut c_void;
+    const HKEY_CURRENT_USER: Hkey = 0x80000001usize as Hkey;
     const KEY_READ: u32 = 0x0002_0019;
     const KEY_SET_VALUE: u32 = 0x0002;
     const REG_SZ: u32 = 1;
@@ -210,7 +210,7 @@ mod win32_native {
     const APP_REG_NAME: &str = "Enjo Music";
     const LEGACY_APP_REG_NAMES: &[&str] = &["Enjo", "LXMusicTauri"];
 
-    struct RegKeyGuard(HKEY);
+    struct RegKeyGuard(Hkey);
     impl Drop for RegKeyGuard {
         fn drop(&mut self) {
             if !self.0.is_null() {
@@ -224,41 +224,41 @@ mod win32_native {
     #[link(name = "advapi32")]
     extern "system" {
         fn RegCreateKeyExW(
-            hkey: HKEY,
+            hkey: Hkey,
             lp_sub_key: *const u16,
             reserved: u32,
             lp_class: *const u16,
             dw_options: u32,
             sam_desired: u32,
             lp_security_attributes: *const c_void,
-            phk_result: *mut HKEY,
+            phk_result: *mut Hkey,
             lpdw_disposition: *mut u32,
         ) -> i32;
         fn RegOpenKeyExW(
-            hkey: HKEY,
+            hkey: Hkey,
             lp_sub_key: *const u16,
             ul_options: u32,
             sam_desired: u32,
-            phk_result: *mut HKEY,
+            phk_result: *mut Hkey,
         ) -> i32;
         fn RegSetValueExW(
-            hkey: HKEY,
+            hkey: Hkey,
             lp_value_name: *const u16,
             reserved: u32,
             dw_type: u32,
             lp_data: *const u8,
             cb_data: u32,
         ) -> i32;
-        fn RegDeleteValueW(hkey: HKEY, lp_value_name: *const u16) -> i32;
+        fn RegDeleteValueW(hkey: Hkey, lp_value_name: *const u16) -> i32;
         fn RegQueryValueExW(
-            hkey: HKEY,
+            hkey: Hkey,
             lp_value_name: *const u16,
             lp_reserved: *mut u32,
             lp_type: *mut u32,
             lp_data: *mut u8,
             lpcb_data: *mut u32,
         ) -> i32;
-        fn RegCloseKey(hkey: HKEY) -> i32;
+        fn RegCloseKey(hkey: Hkey) -> i32;
     }
 
     fn to_wide_null(s: &str) -> Vec<u16> {
@@ -280,7 +280,7 @@ mod win32_native {
             let wide_val = to_wide_null(&command);
             let byte_len = (wide_val.len() * std::mem::size_of::<u16>()) as u32;
 
-            let mut hkey: HKEY = std::ptr::null_mut();
+            let mut hkey: Hkey = std::ptr::null_mut();
             let create_status = unsafe {
                 RegCreateKeyExW(
                     HKEY_CURRENT_USER,
@@ -320,7 +320,7 @@ mod win32_native {
                 Err(format!("写入开机自启失败 (code {})", status))
             }
         } else {
-            let mut hkey: HKEY = std::ptr::null_mut();
+            let mut hkey: Hkey = std::ptr::null_mut();
             let open_status = unsafe {
                 RegOpenKeyExW(
                     HKEY_CURRENT_USER,
@@ -363,7 +363,7 @@ mod win32_native {
             .iter()
             .map(|n| to_wide_null(n))
             .collect();
-        let mut hkey: HKEY = std::ptr::null_mut();
+        let mut hkey: Hkey = std::ptr::null_mut();
         let open_status = unsafe {
             RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey)
         };
@@ -588,7 +588,7 @@ pub fn disable_window_border(window: &WebviewWindow) {
     #[cfg(target_os = "windows")]
     {
         if let Ok(hwnd) = window.hwnd() {
-            win32_native::disable_border(hwnd.0 as *mut std::ffi::c_void);
+            win32_native::disable_border(hwnd.0);
         }
     }
     #[cfg(not(target_os = "windows"))]
@@ -605,7 +605,7 @@ pub fn apply_window_vibrancy(window: &WebviewWindow, mode: &str, is_dark: bool) 
         // DWM frame (-1 on all sides) restores native Windows 11 drop shadow and lets
         // Mica/Acrylic render behind the full-bleed transparent WebView2 client area.
         if let Ok(hwnd) = window.hwnd() {
-            let raw_hwnd = hwnd.0 as *mut std::ffi::c_void;
+            let raw_hwnd = hwnd.0;
             win32_native::extend_frame_into_client_area(raw_hwnd);
             win32_native::set_immersive_dark_mode(raw_hwnd, is_dark);
         }
@@ -733,10 +733,8 @@ fn resolve_clamped_bounds(
                         height: mh,
                     },
                 );
-                if area > 0 {
-                    if best_mon.map(|(_, best)| area > best).unwrap_or(true) {
-                        best_mon = Some((mon, area));
-                    }
+                if area > 0 && best_mon.map(|(_, best)| area > best).unwrap_or(true) {
+                    best_mon = Some((mon, area));
                 }
             }
 

@@ -7,7 +7,17 @@
     <title>Enjo Music</title>
   </head>
   <body class="bg-transparent text-[var(--lx-text)] antialiased select-none overflow-hidden">
-    <div id="app"></div>
+    <div id="app"><div id="startup-message" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#18181b;color:#fafafa;font:14px system-ui">正在启动 Enjo Music…</div></div>
+    <script>
+      window.addEventListener('error', function (event) {
+        var message = document.getElementById('startup-message')
+        if (message) message.textContent = '启动失败，请重启软件。' + (event.message || '')
+      })
+      window.addEventListener('unhandledrejection', function () {
+        var message = document.getElementById('startup-message')
+        if (message) message.textContent = '启动遇到问题，请重启软件。'
+      })
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

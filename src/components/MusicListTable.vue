@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import FavoriteButton from '@/components/FavoriteButton.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import {
   Play,
   Pause,
-  Heart,
   Plus,
   Download,
   Trash2,
@@ -18,7 +18,7 @@ import GlassLayer from '@/components/liquid-glass/GlassLayer.vue'
 import type { GlassOptics } from '@/components/liquid-glass/glass-layer'
 import { player, playerState } from '@/core/player'
 import { useWindowedRows } from '@/core/useWindowedRows'
-import { appStore, enqueueDownload, toggleLoveMusic } from '@/core/store'
+import { appStore, enqueueDownload } from '@/core/store'
 import { SOURCE_META, type MusicInfo, type OnlineSourceId } from '@/types/lx'
 
 const isLiquidGlass = computed(() => appStore.uiStyle === 'liquid-glass')
@@ -421,22 +421,7 @@ function getSourceBadge(source: string) {
             >
               <Trash2 class="w-3.5 h-3.5" />
             </button>
-            <button
-              class="ms-icon-btn w-7 h-7 transition-colors"
-              :class="
-                appStore.loveIds.has(track.id)
-                  ? 'opacity-100'
-                  : 'opacity-100 text-[var(--ms-table-secondary)]/80 hover:text-[var(--ms-accent)]'
-              "
-              :style="appStore.loveIds.has(track.id) ? { color: 'var(--ms-accent)' } : undefined"
-              title="收藏 / 取消收藏"
-              @click.stop="toggleLoveMusic(track)"
-            >
-              <Heart
-                class="w-3.5 h-3.5"
-                :class="appStore.loveIds.has(track.id) ? 'fill-current' : ''"
-              />
-            </button>
+            <FavoriteButton :music="track" compact />
           </div>
         </div>
       </div>

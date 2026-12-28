@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
+import { usePageRequests } from '@/core/pageRequests'
 import { Play, Plus, Trophy, Loader2 } from 'lucide-vue-next'
 import MusicListTable from '@/components/MusicListTable.vue'
 import { getLeaderboardDetail, getLeaderboards } from '@/core/music'
@@ -13,13 +14,16 @@ import {
 } from '@/types/lx'
 
 const activeSource = ref<OnlineSourceId>('kw')
+const scope = usePageRequests('leaderboard')
 const boards = ref<LeaderboardItem[]>([])
 const activeBoard = ref<LeaderboardItem | null>(null)
 const loadingBoards = ref(false)
-const { tracks, loading: loadingTracks, hasMore, total, reset, load } = useTrackPages()
+const { tracks, loading: loadingTracks, hasMore, total, reset, load } = useTrackPages(() => scope.active.value)
 let sourceRequest = 0
 
 async function selectSource(source: OnlineSourceId) {
+  if (!scope.active.value) return
+  const current = scope.ticket()
   const request = ++sourceRequest
   activeSource.value = source
   loadingBoards.value = true
@@ -28,28 +32,31 @@ async function selectSource(source: OnlineSourceId) {
   reset()
   try {
     const res = await getLeaderboards(source)
-    if (request !== sourceRequest) return
+    if (request !== sourceRequest || !current()) return
     boards.value = res
     if (res.length > 0) {
       await selectBoard(res[0])
     }
   } catch (err) {
-    if (request === sourceRequest) pushToast('error', `获取排行榜列表失败：${err instanceof Error ? err.message : String(err)}`)
+    if (current() && request === sourceRequest) pushToast('error', `获取排行榜列表失败：${err instanceof Error ? err.message : String(err)}`)
   } finally {
     if (request === sourceRequest) loadingBoards.value = false
   }
 }
 
 async function selectBoard(board: LeaderboardItem) {
+  if (!scope.active.value) return
   if (loadingTracks.value && activeBoard.value?.id === board.id) return
   activeBoard.value = board
   reset(page => getLeaderboardDetail(board.source, board.bangid, page))
   await load()
 }
 
-onMounted(() => {
-  void selectSource(activeSource.value)
-})
+watch(scope.active, active => {
+  if (!active) return
+  if (!boards.value.length) void selectSource(activeSource.value)
+  else if (activeBoard.value && !tracks.value.length) void selectBoard(activeBoard.value)
+}, { immediate: true })
 </script>
 
 <template>
@@ -129,7 +136,7 @@ onMounted(() => {
             </template>
           </div>
           <h1
-            class="text-[28px] lg:text-[32px] font-bold tracking-[-0.025em] text-[var(--ms-text)] leading-tight truncate"
+            class="ms-page-title text-[var(--ms-text)] truncate"
           >
             {{ activeBoard?.name || '热门榜单' }}
           </h1>

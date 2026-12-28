@@ -400,7 +400,7 @@ async function handleClearAll() {
           <div class="min-w-0 flex-1 flex flex-col justify-between min-h-[144px] py-0.5">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
               <h1
-                class="text-[28px] lg:text-[32px] font-bold tracking-[-0.03em] text-[var(--ms-text)] leading-none truncate max-w-full"
+                class="ms-page-title text-[var(--ms-text)] truncate max-w-full"
               >
                 {{ playlistTitle }}
               </h1>

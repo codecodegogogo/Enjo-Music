@@ -1,5 +1,7 @@
 import { reactive } from 'vue'
 import { listening } from './listening'
+import { explorationInterval, normalizeExplorationBases, normalizeExplorationTags, type ExplorationLevel, type ExplorationBasis, type ExplorationTags } from './exploration'
+import { getExplorationCatalogTracks } from './explorationCatalog'
 import { isTauriRuntime, tauriApi } from '@/services/tauri'
 import type { LyricInfo, MusicInfo, PlayMode } from '@/types/lx'
 import { findActiveLyricIndex, parseLyrics, type LyricLine } from './lyric'
@@ -12,6 +14,7 @@ import {
   resolveLyric,
   resolveMusicUrl,
   resolvePic,
+  searchMusic,
   setLocalMusicMatchEnabled,
   type QualityMissingBehavior,
 } from './music'
@@ -35,6 +38,13 @@ export interface PlayerState {
   volume: number
   isMute: boolean
   playMode: PlayMode
+  explorationMode: boolean
+  explorationLevel: ExplorationLevel
+  explorationBases: ExplorationBasis[]
+  explorationTags: ExplorationTags
+  explorationKeyword: string
+  explorationStatusText: string
+  explorationPending: boolean
   quality: string
   whenQualityMissing: QualityMissingBehavior
   playErrorBehavior: 'pause' | 'skip'
@@ -65,6 +75,13 @@ export const playerState = reactive<PlayerState>({
   volume: 0.8,
   isMute: false,
   playMode: 'listLoop',
+  explorationMode: false,
+  explorationLevel: 'balanced',
+  explorationBases: ['artist'],
+  explorationTags: { genre: [], language: [], mood: [], scene: [] },
+  explorationKeyword: '',
+  explorationStatusText: '',
+  explorationPending: false,
   quality: '320k',
   whenQualityMissing: 'lower',
   playErrorBehavior: 'pause',
@@ -138,7 +155,6 @@ interface LoadAndPlayOptions {
 class AudioPlayerController {
   private audio: HTMLAudioElement | null = null
   private audioCtx: AudioContext | null = null
-  private sourceNode: MediaElementAudioSourceNode | null = null
   private boundToAudioGraph = false
   private currentAudioCorsSafe = false
   private eqFilters: BiquadFilterNode[] = []
@@ -162,6 +178,10 @@ class AudioPlayerController {
   private clearErrorFn: (() => void) | null = null
   private onAudioOutputDeviceResetFn: (() => void) | null = null
   private onTrackPlayedFn: ((music: MusicInfo) => void) | null = null
+  private explorationCandidates: MusicInfo[] = []
+  private explorationSearchToken = 0
+  private explorationSearching = false
+  private explorationOriginalCount = 0
 
   // Crossfade engine state
   private fadingOutAudio: HTMLAudioElement | null = null
@@ -190,6 +210,194 @@ class AudioPlayerController {
 
   setOnTrackPlayed(fn: (music: MusicInfo) => void) {
     this.onTrackPlayedFn = fn
+  }
+
+  setExplorationMode(enabled: boolean) {
+    const next = Boolean(enabled)
+    if (playerState.explorationMode === next) return
+    playerState.explorationMode = next
+    this.explorationSearchToken++
+    this.explorationOriginalCount = 0
+    playerState.explorationStatusText = ''
+    playerState.explorationPending = false
+    this.clearPreparedCrossfade()
+    if (!next) {
+      this.explorationCandidates = []
+      this.explorationSearching = false
+      for (let index = playerState.queue.length - 1; index >= 0; index--) {
+        const track = playerState.queue[index]
+        const removable = index > playerState.currentIndex || (playerState.playMode === 'random' && index !== playerState.currentIndex && track?.meta?._enjoExplorationPlayed !== true)
+        if (removable && track?.meta?._enjoExploration === true) {
+          playerState.queue.splice(index, 1)
+          if (index < playerState.currentIndex) playerState.currentIndex--
+        }
+      }
+      return
+    }
+    void this.refreshExplorationCandidates()
+  }
+
+  configureExploration(level: unknown, basis: unknown, keyword: unknown, tags?: unknown) {
+    const nextLevel: ExplorationLevel = level === 'gentle' || level === 'adventurous' ? level : 'balanced'
+    const nextBases = normalizeExplorationBases(basis)
+    const nextTags = normalizeExplorationTags(tags)
+    const nextKeyword = typeof keyword === 'string' ? keyword.trim().slice(0, 80) : ''
+    if (playerState.explorationLevel === nextLevel && JSON.stringify(playerState.explorationBases) === JSON.stringify(nextBases) && JSON.stringify(playerState.explorationTags) === JSON.stringify(nextTags) && playerState.explorationKeyword === nextKeyword) return
+    const enabled = playerState.explorationMode
+    if (enabled) this.setExplorationMode(false)
+    playerState.explorationLevel = nextLevel
+    playerState.explorationBases = nextBases
+    playerState.explorationTags = nextTags
+    playerState.explorationKeyword = nextKeyword
+    if (enabled) this.setExplorationMode(true)
+  }
+
+  private async refreshExplorationCandidates() {
+    if (!playerState.explorationMode || playerState.queue.length < 2 || this.explorationSearching) return
+    const alreadyMixedAhead = this.hasPendingExplorationTracks()
+    if (alreadyMixedAhead) return
+    const token = ++this.explorationSearchToken
+    this.explorationSearching = true
+    playerState.explorationPending = true
+    playerState.explorationStatusText = '正在探索歌曲…'
+    const queue = playerState.queue
+    const orderedSeeds = [
+      queue[playerState.currentIndex],
+      ...queue.filter((_, index) => index !== playerState.currentIndex),
+    ].filter((track): track is MusicInfo => Boolean(track))
+    const seedBySinger = new Map<string, MusicInfo>()
+    for (const track of orderedSeeds) {
+      const singer = track.singer.trim()
+      if (!singer || /^(未知|unknown|various)/i.test(singer)) continue
+      if (!seedBySinger.has(singer)) seedBySinger.set(singer, track)
+      if (seedBySinger.size >= 3) break
+    }
+    const seeds = [...seedBySinger.values()]
+    const bases = [...playerState.explorationBases]
+    const tags = normalizeExplorationTags(playerState.explorationTags)
+    const queries = [...new Set([
+      ...(bases.includes('artist') ? seeds.map(seed => seed.singer) : []),
+      ...(bases.includes('album') ? [...new Set(orderedSeeds.map(track => String(track.meta?.albumName || '').trim()).filter(name => normalizeAlbumName(name)))].slice(0, 3) : []),
+      ...(bases.includes('keyword') ? [playerState.explorationKeyword].filter(Boolean) : []),
+    ])]
+    const hasCatalogSelection = Object.entries(tags).some(([key, values]) => bases.includes(key as ExplorationBasis) && values.length > 0)
+    if (!queries.length && !hasCatalogSelection) {
+      if (token === this.explorationSearchToken) this.explorationSearching = false
+      playerState.explorationPending = false
+      playerState.explorationStatusText = '请选择探索分类或检查歌手信息'
+      return
+    }
+
+    try {
+      // Search across providers. Restricting online tracks to their current
+      // provider often returns only songs already present in the source list.
+      const requests = queries.map(async (query) =>
+        (await searchMusic(query, 'all', 1, 40, 8000)).list,
+      )
+      if (hasCatalogSelection) requests.push(getExplorationCatalogTracks(bases, tags))
+      const settled = await Promise.allSettled(requests)
+      if (token !== this.explorationSearchToken || !playerState.explorationMode) return
+      const resultLists = settled.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+      const queuedIds = new Set(playerState.queue.map((track) => track.id))
+      const songKey = (track: MusicInfo) => `${track.name.trim().toLocaleLowerCase()}|${track.singer.trim().toLocaleLowerCase()}`
+      const queuedSongs = new Set(playerState.queue.map(songKey))
+      const collectCandidates = (tracks: MusicInfo[]) => {
+        const seenIds = new Set<string>()
+        const seenSongs = new Set<string>()
+        return tracks.filter((track) => {
+          const key = songKey(track)
+          if (!track.id || queuedIds.has(track.id) || queuedSongs.has(key) || seenIds.has(track.id) || seenSongs.has(key)) return false
+          seenIds.add(track.id)
+          seenSongs.add(key)
+          return true
+        })
+      }
+      let candidates = collectCandidates(resultLists.flat())
+
+      // Singer-only search can rank the current playlist first. Try a more
+      // specific current-track query before reporting that no songs matched.
+      if (candidates.length === 0 && seeds[0] && bases.includes('artist')) {
+        try {
+          const query = `${seeds[0].singer} ${seeds[0].name}`.trim()
+          const fallback = await searchMusic(query, 'all', 1, 30, 8000)
+          if (token !== this.explorationSearchToken || !playerState.explorationMode) return
+          candidates = collectCandidates(fallback.list)
+        } catch {
+          // If the primary requests also failed, report that below.
+        }
+      }
+      if (candidates.length === 0) {
+        const allRequestsFailed = settled.every((result) => result.status === 'rejected')
+        playerState.explorationStatusText = allRequestsFailed
+          ? '探索搜索失败，请检查网络或音源'
+          : '暂未找到新的探索歌曲'
+        this.explorationCandidates = []
+        return
+      }
+      for (let index = candidates.length - 1; index > 0; index--) {
+        const swapIndex = Math.floor(Math.random() * (index + 1))
+        ;[candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]]
+      }
+      this.explorationCandidates = candidates
+      const foundCount = candidates.length
+      const mixedCount = this.mixExplorationTracks()
+      if (mixedCount > 0) {
+        playerState.explorationStatusText = '探索到 ' + foundCount + ' 首，已混入 ' + mixedCount + ' 首'
+      }
+    } finally {
+      if (token === this.explorationSearchToken) {
+        this.explorationSearching = false
+        playerState.explorationPending = false
+      }
+    }
+  }
+
+  private mixExplorationTracks(): number {
+    if (!playerState.explorationMode || this.explorationCandidates.length === 0) return 0
+    const currentIndex = playerState.currentIndex
+    const remainingCount = Math.max(0, playerState.queue.length - currentIndex - 1)
+    const interval = explorationInterval(playerState.explorationLevel)
+    const mixCount = Math.min(this.explorationCandidates.length, 8, Math.max(1, Math.floor((remainingCount + 1) / interval)))
+    if (mixCount <= 0) return 0
+    let insertAt = Math.max(0, currentIndex + 1)
+    this.clearPreparedCrossfade()
+    let inserted = 0
+    for (let mixed = 0; mixed < mixCount; mixed++) {
+      const gap = mixed === 0 ? interval - 1 : interval
+      insertAt = Math.min(playerState.queue.length, insertAt + gap)
+      const candidate = this.explorationCandidates.shift()
+      if (!candidate) break
+      playerState.queue.splice(insertAt, 0, {
+        ...candidate,
+        meta: { ...candidate.meta, _enjoExploration: true },
+      })
+      insertAt++
+      inserted++
+    }
+    return inserted
+  }
+
+  private hasPendingExplorationTracks(): boolean {
+    return playerState.queue.some((track, index) => track.meta?._enjoExploration === true &&
+      (playerState.playMode === 'random' ? track.meta?._enjoExplorationPlayed !== true && index !== playerState.currentIndex : index > playerState.currentIndex))
+  }
+
+  private pickRandomNextIndex(): number {
+    const current = playerState.queue[playerState.currentIndex]
+    const originalCount = current?.meta?._enjoExploration === true ? 0 : this.explorationOriginalCount + 1
+    const explorationIndex = playerState.queue.findIndex((track, index) => index !== playerState.currentIndex && track.meta?._enjoExploration === true && track.meta?._enjoExplorationPlayed !== true)
+    if (playerState.explorationMode && originalCount >= explorationInterval(playerState.explorationLevel) && explorationIndex >= 0) return explorationIndex
+    const indices = playerState.queue.map((_, index) => index).filter(index => index !== playerState.currentIndex && (!playerState.explorationMode || playerState.queue[index].meta?._enjoExploration !== true))
+    return indices.length ? indices[Math.floor(Math.random() * indices.length)] : (playerState.currentIndex + 1) % playerState.queue.length
+  }
+
+  private recordExplorationTransition() {
+    if (!playerState.explorationMode) return
+    const current = playerState.queue[playerState.currentIndex]
+    if (current?.meta?._enjoExploration === true) {
+      current.meta._enjoExplorationPlayed = true
+      this.explorationOriginalCount = 0
+    } else this.explorationOriginalCount++
   }
 
   async listAudioOutputDevices(): Promise<AudioOutputDeviceOption[]> {
@@ -560,9 +768,7 @@ class AudioPlayerController {
       ) {
         nextIdx = cached.nextIdx
       } else {
-        do {
-          nextIdx = Math.floor(Math.random() * len)
-        } while (nextIdx === playerState.currentIndex)
+        nextIdx = this.pickRandomNextIndex()
         this.crossfadeRandomPick = {
           sourceToken: this.loadToken,
           nextIdx,
@@ -726,7 +932,6 @@ class AudioPlayerController {
     // Detach old Web Audio references without closing oldCtx yet (it closes when fade finishes)
     if (oldCtx) {
       this.audioCtx = null
-      this.sourceNode = null
       this.eqFilters = []
       this.analyser = null
       this.boundToAudioGraph = false
@@ -746,6 +951,7 @@ class AudioPlayerController {
     this.audio = nextAudio
     this.assignedUrl = nextAudio.src
 
+    this.recordExplorationTransition()
     playerState.currentIndex = prepared.nextIdx
     playerState.currentMusic = music
     playerState.actualQuality = prepared.quality
@@ -773,6 +979,7 @@ class AudioPlayerController {
     this.updateMediaSession(music)
     this.syncStatusToBackend()
     this.startPlayTicker()
+    if (playerState.explorationMode && !this.hasPendingExplorationTracks()) void this.refreshExplorationCandidates()
 
     this.onTrackPlayedFn?.({
       ...music,
@@ -804,7 +1011,6 @@ class AudioPlayerController {
       void this.audioCtx.close().catch(() => {})
       this.audioCtx = null
     }
-    this.sourceNode = null
     this.eqFilters = []
     this.analyser = null
     this.boundToAudioGraph = false
@@ -1004,8 +1210,8 @@ class AudioPlayerController {
         }
         const src = ctx.createMediaElementSource(audio)
         const analyser = ctx.createAnalyser()
-        analyser.fftSize = 128
-        analyser.smoothingTimeConstant = 0.82
+        analyser.fftSize = 1024
+        analyser.smoothingTimeConstant = 0.55
 
         let prev: AudioNode = src
         const filters: BiquadFilterNode[] = []
@@ -1024,7 +1230,6 @@ class AudioPlayerController {
         analyser.connect(ctx.destination)
 
         this.audioCtx = ctx
-        this.sourceNode = src
         this.eqFilters = filters
         this.analyser = analyser
         this.boundToAudioGraph = true
@@ -1174,6 +1379,14 @@ class AudioPlayerController {
       }
     }
 
+    if (playerState.explorationMode) {
+      this.explorationSearchToken++
+      this.explorationSearching = false
+      this.explorationCandidates = []
+      playerState.explorationPending = false
+      playerState.explorationStatusText = ''
+      void this.refreshExplorationCandidates()
+    }
     await this.loadAndPlay(music, false)
   }
 
@@ -1642,9 +1855,7 @@ class AudioPlayerController {
 
     let nextIdx: number
     if (playerState.playMode === 'random' && len > 1) {
-      do {
-        nextIdx = Math.floor(Math.random() * len)
-      } while (nextIdx === playerState.currentIndex)
+      nextIdx = this.pickRandomNextIndex()
     } else if (playerState.currentIndex + 1 < len) {
       nextIdx = playerState.currentIndex + 1
     } else if (playerState.playMode === 'list' && isAuto) {
@@ -1656,8 +1867,15 @@ class AudioPlayerController {
       nextIdx = 0
     }
 
+    this.recordExplorationTransition()
     playerState.currentIndex = nextIdx
     await this.loadAndPlay(playerState.queue[nextIdx], false)
+    if (
+      playerState.explorationMode &&
+      !this.hasPendingExplorationTracks()
+    ) {
+      void this.refreshExplorationCandidates()
+    }
   }
 
   async prev() {

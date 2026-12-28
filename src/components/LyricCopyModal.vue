@@ -50,8 +50,8 @@ async function copySelected() {
   >
     <div class="flex flex-col max-h-[75vh]">
       <header class="flex items-center justify-between px-5 py-4 border-b border-white/10">
-        <h3 class="font-semibold">复制歌词</h3>
-        <button title="关闭" class="p-1 text-white/60 hover:text-white" @click="emit('close')"><X class="w-4 h-4" /></button>
+        <h3 class="ms-dialog-title ">复制歌词</h3>
+        <button title="关闭" class="ms-player-tool ms-icon-btn ms-player-tool--overlay" @click="emit('close')" aria-label="关闭"><X class="w-4 h-4" /></button>
       </header>
       <div class="min-h-0 overflow-y-auto p-3">
         <label

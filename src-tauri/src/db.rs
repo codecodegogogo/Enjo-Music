@@ -984,16 +984,15 @@ impl Database {
                             |r| r.get(0),
                         )
                         .unwrap_or(0);
-                    if exists == 0 {
-                        if tx
+                    if exists == 0
+                        && tx
                             .execute(
                                 "INSERT INTO lyric (id, source, type, text) VALUES (?1, ?2, ?3, ?4)",
                                 params![row.0, row.1, row.2, row.3],
                             )
                             .is_ok()
-                        {
-                            lyrics_imported += 1;
-                        }
+                    {
+                        lyrics_imported += 1;
                     }
                 }
             }
@@ -1016,16 +1015,15 @@ impl Database {
                             |r| r.get(0),
                         )
                         .unwrap_or(0);
-                    if exists == 0 {
-                        if tx
+                    if exists == 0
+                        && tx
                             .execute(
                                 "INSERT INTO dislike_list (type, content, meta) VALUES (?1, ?2, ?3)",
                                 params![row.0, row.1, row.2],
                             )
                             .is_ok()
-                        {
-                            dislikes_imported += 1;
-                        }
+                    {
+                        dislikes_imported += 1;
                     }
                 }
             }
@@ -1546,8 +1544,10 @@ mod tests {
             interval: Some("04:10".into()),
             meta: json!({ "songId": "2002" }),
         };
-        db.add_list_musics("default", &[song1.clone()], false).unwrap();
-        db.add_list_musics("default", &[song2.clone()], true).unwrap();
+        db.add_list_musics("default", std::slice::from_ref(&song1), false)
+            .unwrap();
+        db.add_list_musics("default", std::slice::from_ref(&song2), true)
+            .unwrap();
 
         let musics = db.get_list_musics("default", 0, 100).unwrap();
         assert_eq!(musics.len(), 2);

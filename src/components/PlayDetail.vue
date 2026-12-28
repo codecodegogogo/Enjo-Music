@@ -1,24 +1,31 @@
 <script setup lang="ts">
+import PlaybackAtmosphere from '@/components/PlaybackAtmosphere.vue'
+import { createMusicDynamics, fillAmbientSpectrum, getMusicVisualProfile } from '@/core/musicDynamics'
+import ExplorationModeButton from '@/components/ExplorationModeButton.vue'
+import PlayerVolumeIcon from '@/components/PlayerVolumeIcon.vue'
+import FavoriteButton from '@/components/FavoriteButton.vue'
+import CommentButton from '@/components/CommentButton.vue'
+import PlayerTransportIcon from '@/components/PlayerTransportIcon.vue'
+import PlayBar from '@/components/PlayBar.vue'
+import DanmakuView from '@/components/DanmakuView.vue'
+import DanmakuSettings from '@/components/DanmakuSettings.vue'
+import { normalizePlaybackPageMode, type PlaybackPageMode } from '@/core/danmaku'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ChevronDown,
+  ChevronRight,
   Check,
   Copy,
-  Heart,
   Plus,
-  Download,
+  ListPlus,
+  ListMusic,
   Music,
   GripHorizontal,
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  Volume2,
-  Volume1,
-  VolumeX,
   Loader2,
   Minus,
+  Maximize,
+  Minimize,
   MoveVertical,
   RotateCcw,
   Search,
@@ -38,23 +45,19 @@ import {
   DESKTOP_LYRIC_WEIGHT_OPTIONS,
   resolveDesktopLyricFontFamily,
 } from '@/core/desktopLyric'
-import { getLocalAudioFormatLabel, isLosslessAudioFormat } from '@/core/music'
+import QualityButton from '@/components/QualityButton.vue'
 import { isTauriRuntime } from '@/services/tauri'
 import { player, playerState } from '@/core/player'
-import { useWindowedRows } from '@/core/useWindowedRows'
 import { coverTheme } from '@/core/coverColor'
 import {
   appStore,
-  enqueueDownload,
   pushToast,
-  toggleLoveMusic,
+  toggleDesktopLyric,
   updateSetting,
 } from '@/core/store'
 
-type NowPlayingTab = 'lyrics' | 'stage' | 'queue'
-
-const normalizePlayDetailTab = (value: unknown): NowPlayingTab =>
-  value === 'stage' || value === 'queue' ? value : 'lyrics'
+type NowPlayingTab = PlaybackPageMode
+const normalizePlayDetailTab = normalizePlaybackPageMode
 
 const activeTab = computed<NowPlayingTab>({
   get: () => normalizePlayDetailTab(appStore.settings['playDetail.activeTab']),
@@ -63,11 +66,13 @@ const activeTab = computed<NowPlayingTab>({
   },
 })
 const lyricContainerRef = ref<HTMLElement | null>(null)
-const queueContainerRef = ref<HTMLElement | null>(null)
-const { rowsRef: queueRows, visibleRows: visibleQueue, spacing: queueSpacing, centerRow: centerQueueRow } =
-  useWindowedRows(() => playerState.queue, 62)
 const splitCanvasRef = ref<HTMLCanvasElement | null>(null)
 const stageCanvasRef = ref<HTMLCanvasElement | null>(null)
+const atmosphereHostRef = ref<HTMLElement | null>(null)
+const isWindowFullscreen = ref(false)
+const headerToolsExpanded = ref(false)
+let desktopLyricWasOpenBeforeFullscreen = false
+let fullscreenResizeUnlisten: (() => void) | null = null
 
 const showTranslation = computed({
   get: () => appStore.settings['player.isShowLyricTranslation'] !== false,
@@ -118,8 +123,19 @@ const resolvedLyricFontFamily = computed(() =>
   resolveDesktopLyricFontFamily(lyricFontFamilyKey.value || 'system'),
 )
 
-const translationFontSize = computed(() => Math.max(12, Math.round(lyricFontSize.value * 0.56)))
-const romajiFontSize = computed(() => Math.max(11, Math.round(lyricFontSize.value * 0.44)))
+const translationFontSize = computed(() => {
+  const stored = Number(appStore.settings['playDetail.translationFontSize'])
+  return Number.isFinite(stored) && stored >= 10 && stored <= 36
+    ? Math.round(stored)
+    : Math.max(12, Math.round(lyricFontSize.value * 0.56))
+})
+
+const romajiFontSize = computed(() => {
+  const stored = Number(appStore.settings['playDetail.romajiFontSize'])
+  return Number.isFinite(stored) && stored >= 8 && stored <= 30
+    ? Math.round(stored)
+    : Math.max(10, Math.round(lyricFontSize.value * 0.44))
+})
 
 const hasTranslationLyric = computed(() => playerState.lyricLines.some(line => line.translation))
 const hasRomajiLyric = computed(() => playerState.lyricLines.some(line => line.romaji))
@@ -172,6 +188,22 @@ function adjustLyricFontSize(delta: number) {
   setLyricFontSize(lyricFontSize.value + delta)
 }
 
+function setTranslationFontSize(next: number) {
+  void updateSetting({ 'playDetail.translationFontSize': Math.max(10, Math.min(36, Math.round(next))) })
+}
+
+function adjustTranslationFontSize(delta: number) {
+  setTranslationFontSize(translationFontSize.value + delta)
+}
+
+function setRomajiFontSize(next: number) {
+  void updateSetting({ 'playDetail.romajiFontSize': Math.max(8, Math.min(30, Math.round(next))) })
+}
+
+function adjustRomajiFontSize(delta: number) {
+  setRomajiFontSize(romajiFontSize.value + delta)
+}
+
 function setLyricLineGap(next: number) {
   const clamped = Math.max(4, Math.min(48, Math.round(next)))
   void updateSetting({ 'playDetail.lyricLineGap': clamped })
@@ -192,6 +224,8 @@ function setLyricFontWeight(weight: number) {
 function resetLyricStyle() {
   void updateSetting({
     'playDetail.lyricFontSize': DEFAULT_LYRIC_FONT_SIZE,
+    'playDetail.translationFontSize': Math.max(12, Math.round(DEFAULT_LYRIC_FONT_SIZE * 0.56)),
+    'playDetail.romajiFontSize': Math.max(10, Math.round(DEFAULT_LYRIC_FONT_SIZE * 0.44)),
     'playDetail.lyricLineGap': DEFAULT_LYRIC_LINE_GAP,
     'playDetail.lyricFontFamily': DEFAULT_LYRIC_FONT_FAMILY,
     'playDetail.lyricFontWeight': DEFAULT_LYRIC_FONT_WEIGHT,
@@ -350,22 +384,6 @@ function onGlobalKeyDown(e: KeyboardEvent) {
     showLyricSettings.value = false
   }
 }
-
-const detailQualityLabel = computed(() => {
-  const music = playerState.currentMusic
-  if (!music) return ''
-  if (music.source === 'local') return 'LOCAL'
-  return (playerState.actualQuality || '').trim().toUpperCase()
-})
-
-const detailLocalFormatBadge = computed(() => {
-  const label = getLocalAudioFormatLabel(playerState.currentMusic)
-  if (!label) return null
-  return {
-    label,
-    lossless: isLosslessAudioFormat(label),
-  }
-})
 
 const isDraggingProgress = ref(false)
 const dragProgressValue = ref(0)
@@ -549,7 +567,13 @@ function runGenieAnimation(
 }
 
 function setPlayDetailBackdropLock(locked: boolean) {
+  const wasLocked = document.documentElement.classList.contains('play-detail-open')
   document.documentElement.classList.toggle('play-detail-open', locked)
+  if (wasLocked && !locked && appStore.uiStyle === 'liquid-glass') {
+    document.querySelectorAll('.ms-workspace-shell [data-glass-host]').forEach(host => {
+      host.dispatchEvent(new Event('glass-backdrop-refresh'))
+    })
+  }
 }
 
 function onGenieBeforeEnter(rawEl: Element) {
@@ -585,8 +609,7 @@ function onGenieAfterEnter(rawEl: Element) {
   if (
     appStore.showPlayDetail &&
     showVisualizer.value &&
-    playerState.status === 'playing' &&
-    activeTab.value !== 'queue'
+    playerState.status === 'playing'
   ) {
     startVisualizer()
   }
@@ -632,9 +655,6 @@ function onGenieLeaveCancelled() {
 
 const isPlaying = computed(() => playerState.status === 'playing')
 
-const isLoved = computed(() =>
-  playerState.currentMusic ? appStore.loveIds.has(playerState.currentMusic.id) : false,
-)
 
 const displayedProgress = computed(() =>
   isDraggingProgress.value ? dragProgressValue.value : playerState.currentTime,
@@ -776,6 +796,38 @@ async function closeWin() {
   await getCurrentWindow().close()
 }
 
+function applyFullscreenState(next: boolean) {
+  if (next === isWindowFullscreen.value) return
+  isWindowFullscreen.value = next
+  if (next) {
+    desktopLyricWasOpenBeforeFullscreen = appStore.desktopLyricOpen
+    if (desktopLyricWasOpenBeforeFullscreen) void toggleDesktopLyric(false)
+    return
+  }
+  if (desktopLyricWasOpenBeforeFullscreen) void toggleDesktopLyric(true)
+  desktopLyricWasOpenBeforeFullscreen = false
+}
+
+async function syncFullscreenState() {
+  if (!isTauriRuntime()) return
+  try {
+    applyFullscreenState(await getCurrentWindow().isFullscreen())
+  } catch {
+    // The window can be disposed while its fullscreen state is being read.
+  }
+}
+
+async function toggleWindowFullscreen() {
+  if (!isTauriRuntime()) return
+  const next = !isWindowFullscreen.value
+  try {
+    await getCurrentWindow().setFullscreen(next)
+    applyFullscreenState(next)
+  } catch {
+    pushToast('error', '切换全屏失败')
+  }
+}
+
 // ── FFT Spectrum Visualizer (cover-accent tinted, lazy Web Audio graph) ──
 let rafId = 0
 let dataArray: Uint8Array<ArrayBuffer> | null = null
@@ -785,6 +837,9 @@ function stopVisualizer() {
     cancelAnimationFrame(rafId)
     rafId = 0
   }
+  atmosphereHostRef.value?.style.setProperty('--music-energy', '0')
+  atmosphereHostRef.value?.style.setProperty('--music-pulse', '0')
+  for (let band = 0; band < 24; band++) atmosphereHostRef.value?.style.setProperty('--music-band-' + band, '0')
 }
 
 function startVisualizer() {
@@ -797,7 +852,7 @@ function startVisualizer() {
   ) {
     return
   }
-  const canvas = activeTab.value === 'stage' ? stageCanvasRef.value : splitCanvasRef.value
+  const canvas = activeTab.value !== 'lyrics' ? stageCanvasRef.value : splitCanvasRef.value
   if (!canvas) return
   const ctx = canvas.getContext('2d')
   if (!ctx) return
@@ -806,13 +861,20 @@ function startVisualizer() {
   if (analyser && (!dataArray || dataArray.length !== analyser.frequencyBinCount)) {
     dataArray = new Uint8Array(analyser.frequencyBinCount)
   }
+  const profile = getMusicVisualProfile(playerState.currentMusic)
+  const ambientSpectrum = new Uint8Array(128)
+  const dynamics = createMusicDynamics(profile)
+  atmosphereHostRef.value?.style.setProperty('--music-drive', String(profile.base))
+  atmosphereHostRef.value?.style.setProperty('--music-orbit-period', profile.period + 's')
+  let previousFrame = performance.now()
+  const smoothedBars = new Float32Array(activeTab.value !== 'lyrics' ? 64 : 30)
 
   const draw = () => {
     if (!appStore.showPlayDetail || !showVisualizer.value || playerState.status !== 'playing') {
       stopVisualizer()
       return
     }
-    const activeCanvas = activeTab.value === 'stage' ? stageCanvasRef.value : splitCanvasRef.value
+    const activeCanvas = activeTab.value !== 'lyrics' ? stageCanvasRef.value : splitCanvasRef.value
     if (!activeCanvas || activeCanvas !== canvas) {
       stopVisualizer()
       return
@@ -826,12 +888,13 @@ function startVisualizer() {
     const h = canvas.height
     ctx.clearRect(0, 0, w, h)
 
-    const isStage = activeTab.value === 'stage'
-    const barCount = isStage ? 48 : 30
+    const isStage = activeTab.value !== 'lyrics'
+    const barCount = isStage ? 64 : 30
     const gap = isStage ? 4 : 3.5
     const barWidth = (w - gap * (barCount - 1)) / barCount
     const accentRgb = coverTheme.palette.accent
     const t = performance.now() / 1000
+    const spectrum = analyser && dataArray ? dataArray : fillAmbientSpectrum(t, profile, ambientSpectrum)
 
     for (let i = 0; i < barCount; i++) {
       // Symmetrical gentle frequency curve in Stage mode
@@ -839,9 +902,10 @@ function startVisualizer() {
         ? Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2)
         : i / barCount
       let val: number
-      if (analyser && dataArray) {
-        const binIdx = Math.min(dataArray.length - 1, Math.floor(mirrorIdx * 36))
-        val = dataArray[binIdx] / 255
+      if (spectrum.length) {
+        const binIdx = Math.min(spectrum.length - 1, 1 + Math.floor(Math.pow(mirrorIdx, 1.8) * spectrum.length * .55))
+        const nextBin = Math.min(spectrum.length - 1, binIdx + 2)
+        val = (spectrum[binIdx] + spectrum[nextBin]) / 510
       } else {
         // Organic ambient motion fallback for non-CORS online streams
         const waveA = Math.sin(t * 3.1 + i * 0.42) * 0.5 + 0.5
@@ -849,25 +913,56 @@ function startVisualizer() {
         const envelope = 1 - mirrorIdx * 0.55
         val = Math.max(0.08, Math.min(0.88, (waveA * 0.55 + waveB * 0.45) * envelope))
       }
-      const barHeight = Math.max(2.5, val * (h - 4))
+      smoothedBars[i] += (val - smoothedBars[i]) * (val > smoothedBars[i] ? .22 : .09)
+      val = smoothedBars[i]
+      const baseline = isStage ? h * .72 : h
+      const barHeight = Math.max(2.5, val * (isStage ? h * .66 : h - 4))
       const x = i * (barWidth + gap)
-      const y = h - barHeight
+      const y = baseline - barHeight
 
-      const grad = ctx.createLinearGradient(0, y, 0, h)
-      grad.addColorStop(0, `rgba(${accentRgb}, ${isStage ? 0.62 : 0.85})`)
-      grad.addColorStop(1, `rgba(255, 255, 255, ${isStage ? 0.14 : 0.18})`)
+      const grad = ctx.createLinearGradient(0, y, 0, baseline)
+      if (isStage) {
+        grad.addColorStop(0, 'rgba(255, 255, 255, 1)')
+        grad.addColorStop(.35, 'rgba(' + accentRgb + ', 1)')
+        grad.addColorStop(1, 'rgba(' + accentRgb + ', .4)')
+      } else {
+        grad.addColorStop(0, 'rgba(' + accentRgb + ', .85)')
+        grad.addColorStop(1, 'rgba(255, 255, 255, .18)')
+      }
       ctx.fillStyle = grad
 
       ctx.beginPath()
       ctx.roundRect(x, y, barWidth, barHeight, 999)
       ctx.fill()
+      if (isStage) {
+        ctx.fillStyle = 'rgba(' + accentRgb + ', .18)'
+        ctx.beginPath()
+        ctx.roundRect(x, baseline + 4, barWidth, Math.max(1, barHeight * .22), 999)
+        ctx.fill()
+      }
+    }
+    const now = performance.now()
+    const motion = dynamics.update(spectrum, now - previousFrame)
+    previousFrame = now
+    if (isStage) {
+      atmosphereHostRef.value?.style.setProperty('--music-energy', motion.energy.toFixed(3))
+      atmosphereHostRef.value?.style.setProperty('--music-pulse', motion.pulse.toFixed(3))
+      atmosphereHostRef.value?.style.setProperty('--music-drive', motion.drive.toFixed(3))
+      const bands = 24
+      for (let band = 0; band < bands; band++) {
+        let sum = 0
+        const begin = Math.floor(band / bands * spectrum.length * .5)
+        const end = Math.max(begin + 1, Math.floor((band + 1) / bands * spectrum.length * .5))
+        for (let bin = begin; bin < Math.min(end, spectrum.length); bin++) sum += spectrum[bin] / 255
+        atmosphereHostRef.value?.style.setProperty('--music-band-' + band, (sum / (end - begin)).toFixed(3))
+      }
     }
   }
   rafId = requestAnimationFrame(draw)
 }
 
 watch(
-  () => [lyricFontSize.value, lyricLineGap.value] as const,
+  () => [lyricFontSize.value, translationFontSize.value, romajiFontSize.value, lyricLineGap.value] as const,
   async () => {
     if (!appStore.showPlayDetail || activeTab.value !== 'lyrics' || userScrollingLyrics.value) return
     await nextTick()
@@ -887,18 +982,6 @@ watch(
 )
 
 watch(
-  () => [activeTab.value, appStore.showPlayDetail] as const,
-  async ([tab, open]) => {
-    if (open && tab === 'queue') {
-      await nextTick()
-      if (centerQueueRow(playerState.currentIndex)) return
-      const el = queueContainerRef.value?.querySelector('[data-active-queue="true"]') as HTMLElement | null
-      el?.scrollIntoView({ block: 'center', behavior: 'auto' })
-    }
-  },
-)
-
-watch(
   () => [
     appStore.showPlayDetail,
     playerState.status,
@@ -910,8 +993,7 @@ watch(
     if (
       appStore.showPlayDetail &&
       showVisualizer.value &&
-      playerState.status === 'playing' &&
-      activeTab.value !== 'queue'
+      playerState.status === 'playing'
     ) {
       await nextTick()
       startVisualizer()
@@ -939,20 +1021,37 @@ watch(
   },
 )
 
+watch(activeTab, (mode) => {
+  showLyricSettings.value = false
+  closeLyricContextMenu()
+  if (mode === 'bubble') headerToolsExpanded.value = true
+}, { immediate: true })
+
+let disposed = false
 onMounted(() => {
   window.addEventListener('mousedown', onGlobalPointerDown, true)
   window.addEventListener('keydown', onGlobalKeyDown, true)
   window.addEventListener('resize', closeLyricContextMenu)
   window.addEventListener('resize', fitSettings)
   window.addEventListener('blur', closeLyricContextMenu)
+  if (isTauriRuntime()) {
+    void syncFullscreenState()
+    void getCurrentWindow().onResized(() => { void syncFullscreenState() }).then((unlisten) => {
+      if (disposed) unlisten()
+      else fullscreenResizeUnlisten = unlisten
+    })
+  }
 })
 
 onUnmounted(() => {
+  disposed = true
   window.removeEventListener('mousedown', onGlobalPointerDown, true)
   window.removeEventListener('keydown', onGlobalKeyDown, true)
   window.removeEventListener('resize', closeLyricContextMenu)
   window.removeEventListener('resize', fitSettings)
   window.removeEventListener('blur', closeLyricContextMenu)
+  fullscreenResizeUnlisten?.()
+  fullscreenResizeUnlisten = null
   cancelGenieRaf()
   stopVisualizer()
   setPlayDetailBackdropLock(false)
@@ -979,7 +1078,7 @@ onUnmounted(() => {
       @contextmenu.prevent="closeLyricContextMenu()"
     >
       <!-- ── Layered Dynamic Cover-Color Atmospheric Backdrop ── -->
-      <div class="absolute inset-0 pointer-events-none overflow-hidden">
+      <div ref="atmosphereHostRef" class="absolute inset-0 pointer-events-none overflow-hidden">
         <!-- Deep base cover wash -->
         <div
           class="absolute inset-0 transition-colors duration-1000 ease-out"
@@ -1006,6 +1105,8 @@ onUnmounted(() => {
           :class="!isPlaying || isSheetTransitioning ? 'ms-fog-paused' : ''"
           :style="fogBStyle"
         />
+
+        <PlaybackAtmosphere :mode="activeTab === 'bubble' ? 'stage' : activeTab" :playing="isPlaying && !isSheetTransitioning" :accent="palette.accent" :secondary="palette.fog3" />
 
         <!-- Edge vignette for crisp white typography -->
         <div
@@ -1034,28 +1135,29 @@ onUnmounted(() => {
         <div class="flex-1 basis-0 flex items-center" data-tauri-drag-region>
           <button
             data-tauri-drag-region="false"
-            class="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white/85 hover:text-white text-[12.5px] font-medium flex items-center gap-1.5 backdrop-blur-md transition-all active:scale-95"
+            type="button"
+            class="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors"
             title="收起播放页 (Esc)"
+            aria-label="收起播放页"
             @click="appStore.showPlayDetail = false"
           >
             <ChevronDown class="w-4 h-4" />
-            <span>收起</span>
           </button>
         </div>
 
-        <!-- Center: 3-Tab Pill Switcher (歌词 | 律动 | 列表) -->
+        <!-- Center: 3-Tab Pill Switcher (歌词 | 律动 | 冒泡) -->
         <div
           data-tauri-drag-region="false"
-          class="inline-flex items-center p-[3px] rounded-full bg-white/[0.08] border border-white/[0.08] backdrop-blur-xl"
+          class="inline-flex items-center p-[2px] rounded-full bg-white/[0.08] border border-white/[0.08] backdrop-blur-xl"
         >
           <button
             v-for="tab in [
               { id: 'lyrics' as const, label: '歌词' },
               { id: 'stage' as const, label: '律动' },
-              { id: 'queue' as const, label: '列表' },
+              { id: 'bubble' as const, label: '冒泡' },
             ]"
             :key="tab.id"
-            class="h-[28px] px-4 rounded-full text-[12.5px] font-semibold transition-all duration-200"
+            class="h-7 px-4 rounded-full text-[12.5px] font-semibold transition-all duration-200"
             :class="
               activeTab === tab.id
                 ? 'bg-white/[0.20] text-white shadow-sm'
@@ -1072,33 +1174,10 @@ onUnmounted(() => {
           class="flex-1 basis-0 flex items-center justify-end"
           data-tauri-drag-region
         >
-          <div class="inline-flex items-center gap-1.5" data-tauri-drag-region="false">
+          <div class="inline-flex items-center gap-1" data-tauri-drag-region="false">
+          <template v-if="headerToolsExpanded">
           <button
-            class="h-7 px-2.5 rounded-full text-[11.5px] font-medium border transition-colors"
-            :class="
-              showTranslation
-                ? 'bg-white/[0.18] text-white border-white/[0.18]'
-                : 'bg-white/[0.05] text-white/50 border-transparent hover:text-white/85 hover:bg-white/[0.1]'
-            "
-            title="显示翻译歌词"
-            @click="showTranslation = !showTranslation"
-          >
-            译
-          </button>
-          <button
-            class="h-7 px-2.5 rounded-full text-[11.5px] font-medium border transition-colors"
-            :class="
-              showRomaji
-                ? 'bg-white/[0.18] text-white border-white/[0.18]'
-                : 'bg-white/[0.05] text-white/50 border-transparent hover:text-white/85 hover:bg-white/[0.1]'
-            "
-            title="显示罗马音"
-            @click="showRomaji = !showRomaji"
-          >
-            音
-          </button>
-          <button
-            class="h-7 px-2.5 rounded-full text-[11.5px] font-medium border flex items-center gap-1 transition-colors"
+            class="h-6 px-2 rounded-full text-[10px] font-normal border flex items-center gap-1 transition-colors"
             :class="
               showVisualizer
                 ? 'bg-white/[0.18] text-white border-white/[0.18]'
@@ -1107,25 +1186,47 @@ onUnmounted(() => {
             title="音频频谱律动（关闭可进一步降低 CPU 占用）"
             @click="showVisualizer = !showVisualizer"
           >
-            频谱
+            律动
           </button>
           <button
             ref="settingsButton"
-            class="h-7 px-2.5 rounded-full text-[11.5px] font-medium border flex items-center gap-1 transition-colors"
+            class="h-6 px-2 rounded-full text-[10px] font-normal border flex items-center gap-1 transition-colors"
             :class="
               showLyricSettings
                 ? 'bg-white/[0.18] text-white border-white/[0.18]'
                 : 'bg-white/[0.05] text-white/50 border-transparent hover:text-white/85 hover:bg-white/[0.1]'
             "
-            title="歌词设置"
+            :title="activeTab === 'bubble' ? '冒泡设置' : '歌词设置'"
             :aria-expanded="showLyricSettings"
             @click="toggleLyricSettings"
           >
-            歌词设置
+            设置
+          </button>
+          </template>
+
+          <button
+            type="button"
+            class="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors"
+            :title="headerToolsExpanded ? '收起播放工具' : '展开播放工具'"
+            :aria-label="headerToolsExpanded ? '收起播放工具' : '展开播放工具'"
+            :aria-expanded="headerToolsExpanded"
+            @click="headerToolsExpanded = !headerToolsExpanded; showLyricSettings = false"
+          >
+            <ChevronRight class="w-4 h-4 transition-transform" :class="headerToolsExpanded ? 'rotate-180' : ''" />
           </button>
 
           <template v-if="isTauriRuntime()">
             <div class="w-px h-3.5 bg-white/15 mx-1" />
+            <button
+              class="w-7 h-7 rounded-[7px] flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition-colors"
+              :title="isWindowFullscreen ? '退出全屏' : '全屏'"
+              :aria-label="isWindowFullscreen ? '退出全屏' : '全屏'"
+              :aria-pressed="isWindowFullscreen"
+              @click="toggleWindowFullscreen"
+            >
+              <Minimize v-if="isWindowFullscreen" class="w-3.5 h-3.5" />
+              <Maximize v-else class="w-3.5 h-3.5" />
+            </button>
             <button
               class="w-7 h-7 rounded-[7px] flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition-colors"
               title="最小化"
@@ -1146,10 +1247,10 @@ onUnmounted(() => {
       </header>
 
       <!-- ══════════════════════════════════════════════════════════════════ -->
-      <!-- MODE 1 & 3: SPLIT LAYOUT (歌词 / 列表)                            -->
+      <!-- MODE 1 & 3: SPLIT LAYOUT (歌词)                            -->
       <!-- ══════════════════════════════════════════════════════════════════ -->
       <div
-        v-if="activeTab !== 'stage'"
+        v-if="activeTab === 'lyrics'"
         class="relative z-10 flex-1 min-h-0 w-full max-w-[1180px] mx-auto px-8 lg:px-14 pb-8 pt-2 grid grid-cols-1 md:grid-cols-[minmax(290px,360px)_1fr] lg:grid-cols-[390px_1fr] gap-8 lg:gap-16 items-center"
       >
         <!-- ── Left Column: Album Art + Metadata + Scrubber + Transport + Volume ── -->
@@ -1177,64 +1278,31 @@ onUnmounted(() => {
 
           <!-- Track Title / Artist + Quick Action Icons -->
           <div class="np-anim-meta w-full max-w-[328px] flex flex-col items-center">
-          <div class="w-full flex items-center justify-between gap-3 mb-4">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 min-w-0">
-                <h2 class="text-[21px] font-bold tracking-[-0.02em] text-white truncate leading-tight">
-                  {{ playerState.currentMusic?.name || '未在播放' }}
-                </h2>
-                <span
-                  v-if="detailQualityLabel"
-                  class="px-1.5 py-[1px] rounded text-[10px] font-bold uppercase tnum bg-white/[0.14] text-white/75 shrink-0"
+          <div class="w-full min-w-0 mb-4">
+              <h2 class="text-[21px] font-semibold tracking-[-0.02em] text-white truncate leading-tight">
+                {{ playerState.currentMusic?.name || '未在播放' }}
+              </h2>
+              <div class="flex items-center justify-between gap-2 min-w-0 mt-1">
+                <p class="min-w-0 flex-1 text-[14px] text-white/62 truncate">
+                  {{ playerState.currentMusic?.singer || '—' }}
+                  <span v-if="playerState.currentMusic?.meta?.albumName" class="text-white/42">
+                    · {{ playerState.currentMusic.meta.albumName }}
+                  </span>
+                </p>
+                <div class="flex items-center gap-2 shrink-0">
+                <QualityButton overlay />
+                <button
+                  v-if="playerState.currentMusic"
+                  type="button"
+                  class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-white/68 hover:text-white hover:bg-white/[0.12] transition-all active:scale-90"
+                  title="加入歌单"
+                  aria-label="加入歌单"
+                  @click="appStore.addToListTarget = [playerState.currentMusic]"
                 >
-                  {{ detailQualityLabel }}
-                </span>
-                <span
-                  v-if="detailLocalFormatBadge"
-                  class="px-1.5 py-[1px] rounded text-[10px] font-bold uppercase tnum border shrink-0"
-                  :class="
-                    detailLocalFormatBadge.lossless
-                      ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/25'
-                      : 'bg-sky-400/20 text-sky-200 border-sky-300/25'
-                  "
-                >
-                  {{ detailLocalFormatBadge.label }}
-                </span>
+                  <ListPlus class="w-[18px] h-[18px]" :stroke-width="1.65" />
+                </button>
+                </div>
               </div>
-              <p class="text-[14px] text-white/62 truncate mt-1">
-                {{ playerState.currentMusic?.singer || '—' }}
-                <span v-if="playerState.currentMusic?.meta?.albumName" class="text-white/42">
-                  · {{ playerState.currentMusic.meta.albumName }}
-                </span>
-              </p>
-            </div>
-
-            <div v-if="playerState.currentMusic" class="flex items-center gap-0.5 shrink-0">
-              <DetailDesktopLyricButton class="text-[16px]" :accent="palette.accent" />
-              <button
-                class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/[0.12] transition-all active:scale-90"
-                :style="{ color: isLoved ? 'var(--ms-accent)' : 'rgba(255,255,255,0.68)' }"
-                :title="isLoved ? '取消收藏' : '收藏'"
-                @click="toggleLoveMusic(playerState.currentMusic)"
-              >
-                <Heart class="w-[17px] h-[17px]" :class="isLoved ? 'fill-current' : ''" />
-              </button>
-              <button
-                class="w-8 h-8 rounded-full flex items-center justify-center text-white/68 hover:text-white hover:bg-white/[0.12] transition-all active:scale-90"
-                title="加入歌单"
-                @click="appStore.addToListTarget = [playerState.currentMusic]"
-              >
-                <Plus class="w-[18px] h-[18px]" />
-              </button>
-              <button
-                v-if="playerState.currentMusic.source !== 'local'"
-                class="w-8 h-8 rounded-full flex items-center justify-center text-white/68 hover:text-white hover:bg-white/[0.12] transition-all active:scale-90"
-                title="下载歌曲"
-                @click="enqueueDownload(playerState.currentMusic)"
-              >
-                <Download class="w-[16px] h-[16px]" />
-              </button>
-            </div>
           </div>
 
           <!-- Interactive Scrubber -->
@@ -1287,53 +1355,58 @@ onUnmounted(() => {
           </div>
 
           <!-- Borderless Transport Controls -->
-          <div class="w-full max-w-[328px] flex items-center justify-between px-2 mb-4">
-            <PlayModeButton variant="detail" />
+          <div class="w-full max-w-[328px] flex items-center justify-center gap-6 mb-2">
 
             <button
               class="w-10 h-10 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/[0.1] transition-all active:scale-90"
               title="上一首"
               @click="player.prev()"
-            >
-              <SkipBack class="w-[22px] h-[22px] fill-current" />
+             aria-label="上一首">
+              <PlayerTransportIcon action="previous" class="w-[22px] h-[22px] fill-current" />
             </button>
 
             <button
               class="w-13 h-13 rounded-full flex items-center justify-center text-white hover:bg-white/[0.12] transition-all active:scale-90"
               title="播放 / 暂停 (Space)"
               @click="player.togglePlay()"
-            >
+             :aria-label="isPlaying ? '暂停' : '播放'">
               <Loader2 v-if="playerState.status === 'loading'" class="w-7 h-7 animate-spin" />
-              <Pause v-else-if="isPlaying" class="w-[30px] h-[30px] fill-current" />
-              <Play v-else class="w-[30px] h-[30px] fill-current ml-0.5" />
+              <PlayerTransportIcon action="pause" v-else-if="isPlaying" class="w-[30px] h-[30px] fill-current" />
+              <PlayerTransportIcon action="play" v-else class="w-[30px] h-[30px] fill-current ml-0.5" />
             </button>
 
             <button
               class="w-10 h-10 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/[0.1] transition-all active:scale-90"
               title="下一首"
               @click="player.next()"
-            >
-              <SkipForward class="w-[22px] h-[22px] fill-current" />
+             aria-label="下一首">
+              <PlayerTransportIcon action="next" class="w-[22px] h-[22px] fill-current" />
             </button>
 
-            <div class="w-9 h-9 pointer-events-none" aria-hidden="true" />
           </div>
 
-          <!-- Horizontal Volume Slider -->
+          <!-- Secondary controls share a row with a compact volume slider. -->
+          <div class="np-secondary-controls w-full max-w-[328px] flex items-center gap-2">
+            <div class="flex items-center gap-0.5 shrink-0" role="group" aria-label="播放辅助功能">
+              <FavoriteButton :music="playerState.currentMusic" overlay />
+              <PlayModeButton variant="detail" />
+              <ExplorationModeButton overlay />
+              <CommentButton />
+              <DetailDesktopLyricButton :accent="palette.accent" />
+            </div>
           <div
-            class="w-full max-w-[264px] flex items-center gap-3 text-white/50"
+            class="min-w-0 flex-1 max-w-[112px] flex items-center gap-1.5 text-white/50"
             @wheel="onVolumeWheel"
           >
             <button
-              class="hover:text-white transition-colors"
+              class="ms-player-tool ms-icon-btn shrink-0"
               :title="playerState.isMute ? '取消静音' : '静音'"
               @click="player.toggleMute(); onVolumeCommit()"
-            >
-              <VolumeX v-if="playerState.isMute || playerState.volume === 0" class="w-4 h-4" />
-              <Volume1 v-else class="w-4 h-4" />
+             :aria-label="playerState.isMute ? '取消静音' : '静音'">
+              <PlayerVolumeIcon class="w-[18px] h-[18px]" :volume="playerState.volume" :muted="playerState.isMute" />
             </button>
 
-            <div class="group relative flex-1 h-[14px] flex items-center">
+            <div class="group relative min-w-0 flex-1 h-[14px] flex items-center">
               <div
                 class="relative w-full h-[4px] group-hover:h-[5px] rounded-full bg-white/[0.18] transition-all"
               >
@@ -1359,7 +1432,18 @@ onUnmounted(() => {
               />
             </div>
 
-            <Volume2 class="w-4 h-4 shrink-0" />
+          </div>
+            <button
+              type="button"
+              class="ms-player-tool ms-icon-btn shrink-0"
+              :data-active="appStore.showQueueDrawer"
+              :title="playerState.queue.length ? `播放队列（${playerState.queue.length} 首）` : '播放队列'"
+              aria-label="播放队列"
+              :aria-expanded="appStore.showQueueDrawer"
+              @click="appStore.showQueueDrawer = !appStore.showQueueDrawer"
+            >
+              <ListMusic class="w-[18px] h-[18px]" :stroke-width="1.65" />
+            </button>
           </div>
 
           <!-- Subtle Accent-Tinted FFT Visualizer -->
@@ -1462,110 +1546,15 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- ── Right Column: Up-Next Queue (tab === 'queue') ── -->
-        <div v-else class="np-anim-lyrics h-full min-h-0 flex flex-col">
-          <div class="flex items-center justify-between px-3 pb-3 mb-1 border-b border-white/[0.1]">
-            <div>
-              <h3 class="text-[17px] font-bold tracking-[-0.015em] text-white">接下来播放</h3>
-              <p class="text-[12px] text-white/48 mt-0.5 tnum">
-                队列共 {{ playerState.queue.length }} 首歌曲
-              </p>
-            </div>
-          </div>
-
-          <div
-            ref="queueContainerRef"
-            class="flex-1 min-h-0 overflow-y-auto py-2 pr-1"
-            style="mask-image: linear-gradient(transparent 0%, black 4%, black 94%, transparent 100%)"
-          >
-            <div
-              v-if="playerState.queue.length === 0"
-              class="h-full flex items-center justify-center text-[14px] text-white/45"
-            >
-              播放队列为空
-            </div>
-
-            <div v-else ref="queueRows" class="flex flex-col gap-[4px]" :style="queueSpacing">
-            <button
-              v-for="{ item, index: idx } in visibleQueue"
-              :key="item.id + '-' + idx"
-              :data-active-queue="idx === playerState.currentIndex ? 'true' : undefined"
-              class="w-full h-[58px] shrink-0 px-3 rounded-[12px] flex items-center gap-3 text-left transition-colors"
-              :class="
-                idx === playerState.currentIndex
-                  ? 'bg-white/[0.14]'
-                  : 'hover:bg-white/[0.08]'
-              "
-              @click="player.playTrack(item)"
-            >
-              <!-- 42x42 Cover / Playing Indicator -->
-              <div
-                class="relative w-[42px] h-[42px] rounded-[7px] overflow-hidden shrink-0 bg-white/[0.08] flex items-center justify-center"
-              >
-                <img
-                  v-if="item.meta?.picUrl"
-                  :src="item.meta.picUrl"
-                  alt=""
-                  class="w-full h-full object-cover"
-                  loading="lazy"
-                />
-                <Music v-else class="w-4 h-4 text-white/35" />
-                <div
-                  v-if="idx === playerState.currentIndex"
-                  class="absolute inset-0 bg-black/45 flex items-center justify-center gap-[2.5px]"
-                >
-                  <span
-                    class="w-[2.5px] h-3 rounded-full bg-white"
-                    :class="isPlaying ? 'ms-eq-bar' : ''"
-                  />
-                  <span
-                    class="w-[2.5px] h-3 rounded-full bg-white"
-                    :class="isPlaying ? 'ms-eq-bar ms-eq-bar-2' : ''"
-                  />
-                  <span
-                    class="w-[2.5px] h-3 rounded-full bg-white"
-                    :class="isPlaying ? 'ms-eq-bar ms-eq-bar-3' : ''"
-                  />
-                </div>
-              </div>
-
-              <!-- Title / Artist -->
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span
-                    class="text-[14px] font-semibold truncate"
-                    :class="idx === playerState.currentIndex ? 'text-white' : 'text-white/90'"
-                  >
-                    {{ item.name }}
-                  </span>
-                  <span
-                    v-if="idx === playerState.currentIndex + 1"
-                    class="px-1.5 py-[1px] rounded text-[10px] font-semibold bg-white/[0.14] text-white/80 shrink-0"
-                  >
-                    接下来
-                  </span>
-                </div>
-                <div class="text-[12px] text-white/52 truncate mt-0.5">
-                  {{ item.singer }}
-                </div>
-              </div>
-
-              <!-- Duration -->
-              <span class="text-[12px] tnum text-white/42 shrink-0">
-                {{ item.interval || '—' }}
-              </span>
-            </button>
-            </div>
-          </div>
-        </div>
       </div>
 
       <!-- ══════════════════════════════════════════════════════════════════ -->
-      <!-- MODE 2: KINETIC STAGE VIEW (律动舞台 — MySpotify ui_stage.go)      -->
+      <!-- MODE 2 & 3: STAGE / DANMAKU VIEW (律动舞台 — MySpotify ui_stage.go)      -->
       <!-- ══════════════════════════════════════════════════════════════════ -->
       <div v-else class="relative z-10 flex-1 min-h-0 flex flex-col justify-between">
         <!-- Centered Expressive Stage Lyric -->
-        <div
+        <DanmakuView v-if="activeTab === 'bubble'" :music="playerState.currentMusic" :playing="isPlaying && !isSheetTransitioning" />
+<div v-else
           class="flex-1 min-h-0 flex flex-col items-center justify-center px-10 lg:px-20 text-center"
           :style="{ fontFamily: resolvedLyricFontFamily }"
           @contextmenu.prevent.stop="openLyricContextMenu($event)"
@@ -1597,13 +1586,14 @@ onUnmounted(() => {
               <p
                 v-if="showTranslation && activeLyricLine.translation"
                 class="mt-4 font-semibold text-white/74 leading-snug"
-                style="font-size: clamp(16px, 1.8vw, 22px)"
+                :style="{ fontSize: `${translationFontSize}px` }"
               >
                 {{ activeLyricLine.translation }}
               </p>
               <p
                 v-if="showRomaji && activeLyricLine.romaji"
-                class="mt-2 text-[14px] text-white/48"
+                class="mt-2 text-white/48"
+                :style="{ fontSize: `${romajiFontSize}px` }"
               >
                 {{ activeLyricLine.romaji }}
               </p>
@@ -1653,154 +1643,14 @@ onUnmounted(() => {
         <!-- Symmetrical Subtle Stage Spectrum Ribbon -->
         <div
           v-if="showVisualizer"
-          class="w-full max-w-[680px] h-11 mx-auto px-10 mb-2 flex items-end justify-center opacity-75 pointer-events-none"
+          class="w-full max-w-[960px] h-[104px] mx-auto px-10 mb-2 flex items-end justify-center opacity-90 pointer-events-none"
         >
-          <canvas ref="stageCanvasRef" width="560" height="44" class="w-full h-full" />
+          <canvas ref="stageCanvasRef" width="960" height="128" class="w-full h-full" :style="{ filter: 'drop-shadow(0 0 5px rgba(' + palette.accent + ', .5))' }" />
         </div>
 
-        <!-- Bottom Slim Stage Bar (MySpotify stageBar) -->
-        <div class="px-10 lg:px-14 pb-7 pt-1 shrink-0">
-          <!-- Full-Width Comet Scrubber -->
-          <div class="group relative w-full h-[14px] flex items-center mb-3">
-            <div
-              class="relative w-full h-[3.5px] group-hover:h-[5.5px] rounded-full bg-white/[0.16] transition-all duration-150"
-            >
-              <div
-                class="absolute inset-y-0 left-0 rounded-full transition-[width] duration-75"
-                :style="{
-                  width: progressPercent + '%',
-                  background: isPlaying
-                    ? `linear-gradient(90deg, rgba(${palette.accent}, 0.65), #ffffff)`
-                    : 'rgba(255,255,255,0.72)',
-                }"
-              />
-              <div
-                v-if="isPlaying && progressPercent > 0.5"
-                class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[6px] h-[6px] rounded-full bg-white pointer-events-none group-hover:opacity-0"
-                :style="{
-                  left: progressPercent + '%',
-                  boxShadow: `0 0 12px 2px rgba(${palette.accent}, 0.9)`,
-                }"
-              />
-              <div
-                class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[12px] h-[12px] rounded-full bg-white shadow pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity"
-                :class="isDraggingProgress ? '!opacity-100' : ''"
-                :style="{ left: progressPercent + '%' }"
-              />
-            </div>
-            <input
-              type="range"
-              min="0"
-              :max="playerState.duration || 100"
-              step="0.2"
-              :value="displayedProgress"
-              :disabled="!playerState.currentMusic"
-              aria-label="播放进度"
-              class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-              @input="onSeekInput"
-              @change="onSeekCommit"
-            />
-          </div>
-
-          <!-- 3-Part Stage Controls Row -->
-          <div class="flex items-center justify-between gap-4">
-            <!-- Mini Track Identity -->
-            <div class="flex-1 basis-0 min-w-0 flex items-center gap-3">
-              <div
-                class="w-11 h-11 rounded-[8px] overflow-hidden shrink-0 bg-white/[0.08] ring-1 ring-white/10 flex items-center justify-center"
-              >
-                <img
-                  v-if="playerState.picUrl"
-                  :src="playerState.picUrl"
-                  alt=""
-                  class="w-full h-full object-cover"
-                />
-                <Music v-else class="w-4 h-4 text-white/35" />
-              </div>
-              <div class="min-w-0">
-                <div class="text-[14px] font-semibold text-white truncate">
-                  {{ playerState.currentMusic?.name || '未在播放' }}
-                </div>
-                <div class="text-[12px] text-white/55 truncate mt-0.5">
-                  {{ playerState.currentMusic?.singer || '—' }}
-                </div>
-              </div>
-              <DetailDesktopLyricButton class="text-[15px]" :accent="palette.accent" />
-              <button
-                v-if="playerState.currentMusic"
-                class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/[0.1] transition-colors shrink-0"
-                :style="{ color: isLoved ? 'var(--ms-accent)' : 'rgba(255,255,255,0.6)' }"
-                :title="isLoved ? '取消收藏' : '收藏'"
-                @click="toggleLoveMusic(playerState.currentMusic)"
-              >
-                <Heart class="w-4 h-4" :class="isLoved ? 'fill-current' : ''" />
-              </button>
-            </div>
-
-            <!-- Centered Compact Transport -->
-            <div class="flex items-center justify-center gap-2 shrink-0">
-              <PlayModeButton variant="stage" />
-              <button
-                class="w-9 h-9 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/[0.1] transition-all active:scale-90"
-                @click="player.prev()"
-              >
-                <SkipBack class="w-[18px] h-[18px] fill-current" />
-              </button>
-              <button
-                class="w-11 h-11 rounded-full flex items-center justify-center text-white hover:bg-white/[0.12] transition-all active:scale-90"
-                @click="player.togglePlay()"
-              >
-                <Loader2 v-if="playerState.status === 'loading'" class="w-5 h-5 animate-spin" />
-                <Pause v-else-if="isPlaying" class="w-6 h-6 fill-current" />
-                <Play v-else class="w-6 h-6 fill-current ml-0.5" />
-              </button>
-              <button
-                class="w-9 h-9 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/[0.1] transition-all active:scale-90"
-                @click="player.next()"
-              >
-                <SkipForward class="w-[18px] h-[18px] fill-current" />
-              </button>
-              <div class="w-8 h-8 pointer-events-none" aria-hidden="true" />
-            </div>
-
-            <!-- Right: Elapsed / Duration + Compact Volume -->
-            <div class="flex-1 basis-0 flex items-center justify-end gap-4">
-              <span class="text-[11.5px] tnum text-white/50">
-                {{ formatPlayTime(displayedProgress) }} / {{ formatPlayTime(playerState.duration) }}
-              </span>
-              <div
-                class="hidden sm:flex items-center gap-2 w-[112px] text-white/55"
-                @wheel="onVolumeWheel"
-              >
-                <button
-                  class="hover:text-white transition-colors"
-                  @click="player.toggleMute(); onVolumeCommit()"
-                >
-                  <VolumeX v-if="playerState.isMute || playerState.volume === 0" class="w-3.5 h-3.5" />
-                  <Volume2 v-else class="w-3.5 h-3.5" />
-                </button>
-                <div class="group relative flex-1 h-[12px] flex items-center">
-                  <div class="relative w-full h-[3.5px] rounded-full bg-white/[0.18]">
-                    <div
-                      class="absolute inset-y-0 left-0 rounded-full bg-white/85"
-                      :style="{ width: volumePercent + '%' }"
-                    />
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    :value="effectiveVolume"
-                    aria-label="音量"
-                    class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    @input="onVolumeInput"
-                    @change="onVolumeCommit"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
+        <!-- Reuse the main bottom bar so stage controls stay consistent. -->
+        <div class="w-full max-w-[1040px] mx-auto px-4 pb-6 pt-1 shrink-0">
+          <PlayBar stage />
         </div>
       </div>
       </div>
@@ -1847,19 +1697,21 @@ onUnmounted(() => {
       v-if="showLyricSettings"
       ref="settingsPanel"
       role="dialog"
-      aria-label="歌词设置"
+      :aria-label="activeTab === 'bubble' ? '冒泡设置' : '歌词设置'"
       class="fixed z-[65] w-[248px] max-h-[calc(100vh-16px)] overflow-y-auto py-1.5 rounded-xl bg-[#18181d]/95 backdrop-blur-2xl border border-white/[0.12] text-white shadow-[0_22px_56px_rgba(0,0,0,0.55)] select-none"
       :style="{ left: `${settingsPosition?.left ?? 0}px`, top: `${settingsPosition?.top ?? 0}px` }"
       @contextmenu.prevent
     >
       <div class="flex items-center border-b border-white/10 mb-1 px-3">
         <div class="flex-1 flex items-center gap-2 h-9 text-[13px] font-semibold cursor-move touch-none" @pointerdown="dragSettings">
-          <GripHorizontal class="w-4 h-4 text-white/50" />歌词设置
+          <GripHorizontal class="w-4 h-4 text-white/50" />{{ activeTab === 'bubble' ? '冒泡设置' : '歌词设置' }}
         </div>
         <button class="p-1 rounded-md text-white/60 hover:bg-white/10 hover:text-white" title="关闭设置" @click="showLyricSettings = false">
           <X class="w-4 h-4" />
         </button>
       </div>
+      <DanmakuSettings v-if="activeTab === 'bubble'" />
+      <template v-else>
       <!-- Font Size Row -->
       <div
         class="h-9 px-3 flex items-center justify-between gap-2 text-[13px]"
@@ -1868,7 +1720,7 @@ onUnmounted(() => {
           <span class="w-4 h-4 flex items-center justify-center text-white/55 shrink-0">
             <Type class="w-3.5 h-3.5" />
           </span>
-          <span class="text-white/92 font-medium">字体大小</span>
+          <span class="text-white/92 font-medium">主歌词字号</span>
           <span class="text-[11px] text-white/38 tnum">{{ lyricFontSize }}</span>
         </div>
         <div class="inline-flex items-center rounded-[5px] border border-white/[0.24] overflow-hidden shrink-0">
@@ -1888,6 +1740,70 @@ onUnmounted(() => {
             :disabled="lyricFontSize >= 48"
             title="增大字体"
             @click="adjustLyricFontSize(2)"
+          >
+            <Plus class="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Translation Font Size Row -->
+      <div class="h-9 px-3 flex items-center justify-between gap-2 text-[13px]">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-4 h-4 flex items-center justify-center text-white/55 shrink-0">
+            <Type class="w-3.5 h-3.5" />
+          </span>
+          <span class="text-white/92 font-medium">翻译字号</span>
+          <span class="text-[11px] text-white/38 tnum">{{ translationFontSize }}</span>
+        </div>
+        <div class="inline-flex items-center rounded-[5px] border border-white/[0.24] overflow-hidden shrink-0">
+          <button
+            type="button"
+            class="w-[26px] h-[22px] flex items-center justify-center text-white/78 hover:text-white hover:bg-white/[0.14] disabled:opacity-35 transition-colors cursor-pointer disabled:cursor-default"
+            :disabled="translationFontSize <= 10"
+            title="减小翻译字号"
+            @click="adjustTranslationFontSize(-2)"
+          >
+            <Minus class="w-3 h-3" />
+          </button>
+          <div class="w-[1px] h-[22px] bg-white/[0.2]" />
+          <button
+            type="button"
+            class="w-[26px] h-[22px] flex items-center justify-center text-white/78 hover:text-white hover:bg-white/[0.14] disabled:opacity-35 transition-colors cursor-pointer disabled:cursor-default"
+            :disabled="translationFontSize >= 36"
+            title="增大翻译字号"
+            @click="adjustTranslationFontSize(2)"
+          >
+            <Plus class="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Romaji Font Size Row -->
+      <div class="h-9 px-3 flex items-center justify-between gap-2 text-[13px]">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-4 h-4 flex items-center justify-center text-white/55 shrink-0">
+            <Type class="w-3.5 h-3.5" />
+          </span>
+          <span class="text-white/92 font-medium">音译字号</span>
+          <span class="text-[11px] text-white/38 tnum">{{ romajiFontSize }}</span>
+        </div>
+        <div class="inline-flex items-center rounded-[5px] border border-white/[0.24] overflow-hidden shrink-0">
+          <button
+            type="button"
+            class="w-[26px] h-[22px] flex items-center justify-center text-white/78 hover:text-white hover:bg-white/[0.14] disabled:opacity-35 transition-colors cursor-pointer disabled:cursor-default"
+            :disabled="romajiFontSize <= 8"
+            title="减小音译字号"
+            @click="adjustRomajiFontSize(-2)"
+          >
+            <Minus class="w-3 h-3" />
+          </button>
+          <div class="w-[1px] h-[22px] bg-white/[0.2]" />
+          <button
+            type="button"
+            class="w-[26px] h-[22px] flex items-center justify-center text-white/78 hover:text-white hover:bg-white/[0.14] disabled:opacity-35 transition-colors cursor-pointer disabled:cursor-default"
+            :disabled="romajiFontSize >= 30"
+            title="增大音译字号"
+            @click="adjustRomajiFontSize(2)"
           >
             <Plus class="w-3 h-3" />
           </button>
@@ -2036,6 +1952,7 @@ onUnmounted(() => {
         </span>
         <span class="font-medium">搜索歌词</span>
       </button>
+      </template>
     </div>
   </Transition>
 
@@ -2190,7 +2107,7 @@ onUnmounted(() => {
           <div class="grid grid-cols-2 gap-4 pt-1">
             <div class="space-y-1.5">
               <div class="flex items-center justify-between text-[12.5px]">
-                <span class="text-white/65">字体大小</span>
+                <span class="text-white/65">主歌词字号</span>
                 <span class="tnum text-white/85 font-medium">{{ lyricFontSize }}px</span>
               </div>
               <input
@@ -2201,6 +2118,38 @@ onUnmounted(() => {
                 :value="lyricFontSize"
                 class="w-full accent-white cursor-pointer"
                 @input="(e) => setLyricFontSize(Number((e.target as HTMLInputElement).value))"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-[12.5px]">
+                <span class="text-white/65">翻译字号</span>
+                <span class="tnum text-white/85 font-medium">{{ translationFontSize }}px</span>
+              </div>
+              <input
+                type="range"
+                min="10"
+                max="36"
+                step="1"
+                :value="translationFontSize"
+                class="w-full accent-white cursor-pointer"
+                @input="(e) => setTranslationFontSize(Number((e.target as HTMLInputElement).value))"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-[12.5px]">
+                <span class="text-white/65">音译字号</span>
+                <span class="tnum text-white/85 font-medium">{{ romajiFontSize }}px</span>
+              </div>
+              <input
+                type="range"
+                min="8"
+                max="30"
+                step="1"
+                :value="romajiFontSize"
+                class="w-full accent-white cursor-pointer"
+                @input="(e) => setRomajiFontSize(Number((e.target as HTMLInputElement).value))"
               />
             </div>
 
@@ -2251,3 +2200,27 @@ onUnmounted(() => {
   />
   </Teleport>
 </template>
+
+<style scoped>
+.np-secondary-controls :deep(.ms-player-tool) {
+  width: 32px;
+  height: 32px;
+  color: rgba(255, 255, 255, .65) !important;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none !important;
+}
+
+.np-secondary-controls :deep(.ms-player-tool:hover) {
+  color: white !important;
+}
+
+.np-secondary-controls :deep(.ms-player-tool[data-active='true']),
+.np-secondary-controls :deep(.ms-player-tool[aria-pressed='true']) {
+  color: var(--ms-accent) !important;
+}
+
+.np-secondary-controls :deep([data-exploration-toggle='true'][aria-pressed='true']) {
+  color: #eab308 !important;
+}
+</style>

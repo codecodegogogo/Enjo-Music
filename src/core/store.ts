@@ -641,10 +641,7 @@ function cleanupBootstrapListeners() {
   bootstrapCleanupFns = []
 }
 
-let preloadedStartupData: {
-  settings: Record<string, any>
-  lists: UserListRecord[]
-} | null = null
+let startupSettingsLoaded = false
 
 function resolveInitialActiveTab(lists: UserListRecord[]) {
   const hiddenSidebar = new Set(appStore.sidebarHideItems)
@@ -688,24 +685,21 @@ export async function preloadStartupVisualState() {
     return
   }
 
-  const [settings, lists] = await Promise.all([
-    tauriApi.getSettings(),
-    tauriApi.dbGetUserLists(),
-  ])
-  preloadedStartupData = { settings, lists }
-  appStore.settings = settings
-  appStore.userLists = lists
-  syncDerivedStateFromSettings(settings)
-  resolveInitialActiveTab(lists)
+  const settings = await tauriApi.getSettings().catch((error) => {
+    applyThemeToDom('auto', false)
+    throw error
+  })
+  appStore.settings = { ...settings, ...getActiveSettingsOverlay() }
+  syncDerivedStateFromSettings(appStore.settings)
+  resolveInitialActiveTab([])
 
   // Rust setup() already applied the initial OS Mica/Acrylic vibrancy; avoid redundant DWM call on boot.
-  const theme = normalizeThemeMode(settings['common.theme'])
-  applyThemeToDom(theme, false)
-  applyUiStyleToDom(normalizeUiStyle(settings['common.uiStyle']))
+  applyThemeToDom(normalizeThemeMode(appStore.settings['common.theme']), false)
   document.documentElement.classList.toggle(
     'vibrancy-none',
     appStore.vibrancy === 'none' || appStore.reduceEffects,
   )
+  startupSettingsLoaded = true
 }
 
 export async function bootstrapApp() {
@@ -721,47 +715,18 @@ export async function bootstrapApp() {
   })
 
   if (!isTauriRuntime()) {
-    appStore.vibrancy = 'none'
-    applyUiStyleToDom(appStore.uiStyle)
-    applyThemeToDom('auto', false)
     appStore.ready = true
     return
   }
 
   try {
-    const cached = preloadedStartupData
-    preloadedStartupData = null
-
-    const [info, settings, lists, counts, userApis, downloads, openApiStatus] = await Promise.all([
-      tauriApi.getAppInfo(),
-      cached ? Promise.resolve(cached.settings) : tauriApi.getSettings(),
-      cached ? Promise.resolve(cached.lists) : tauriApi.dbGetUserLists(),
-      tauriApi.dbGetListMusicCounts(),
-      tauriApi.userApiList(),
-      tauriApi.downloadGetList(),
-      tauriApi.openApiGetStatus(),
-    ])
-
-    appStore.appInfo = info
-    appStore.settings = settings
-    appStore.userLists = lists
-    appStore.listCounts = counts
-    appStore.userApiList = userApis
-    appStore.downloads = downloads
-    appStore.openApiStatus = openApiStatus
+    if (!startupSettingsLoaded) await preloadStartupVisualState()
     setLocalDownloadProviders(
       () => appStore.downloads,
       () => appStore.localMusics,
     )
 
-    if (!cached) {
-      syncDerivedStateFromSettings(settings)
-      resolveInitialActiveTab(lists)
-      const theme = normalizeThemeMode(settings['common.theme'])
-      applyThemeToDom(theme, false)
-      applyUiStyleToDom(normalizeUiStyle(settings['common.uiStyle']))
-    }
-
+    const settings = appStore.settings
     player.applyVolumeState(
       Number(settings['player.volume'] ?? 0.8),
       Boolean(settings['player.isMute'] ?? false),
@@ -774,23 +739,43 @@ export async function bootstrapApp() {
       void updateSetting({ 'player.audioOutputDevice': '' })
     })
 
-    await Promise.all([
-      refreshLoveIds(),
-      loadPlaylistMusics(appStore.activeListId),
+    const playlistInit = tauriApi.dbGetUserLists().then((lists) => {
+      appStore.userLists = lists
+      resolveInitialActiveTab(lists)
+      void refreshPlaylistAutoCovers(lists)
+      return loadPlaylistMusics(appStore.activeListId)
+    })
+    // These fields can populate independently; unrelated data must not delay the
+    // player controls or a page that only depends on playlists and listening history.
+    const sidebarData = Promise.allSettled([
+      tauriApi.getAppInfo().then((info) => { appStore.appInfo = info }),
+      tauriApi.dbGetListMusicCounts().then((counts) => { appStore.listCounts = counts }),
+      tauriApi.downloadGetList().then((downloads) => { appStore.downloads = downloads }),
+      tauriApi.openApiGetStatus().then((status) => { appStore.openApiStatus = status }),
       loadPlaylistCovers(),
       loadPlaylistDescs(),
-      loadLocalMusicState(),
-      loadRecentPlays(),
       loadSearchHistory(),
     ])
+    void sidebarData.then((results) => {
+      const rejected = results.find((result) => result.status === 'rejected')
+      if (rejected) pushToast('error', `部分应用数据加载失败: ${rejected.reason}`)
+    })
 
-    void refreshPlaylistAutoCovers(appStore.userLists)
+    const [userApis] = await Promise.all([
+      tauriApi.userApiList().then((apis) => (appStore.userApiList = apis)),
+      playlistInit,
+      refreshLoveIds(),
+      loadLocalMusicState(),
+      loadRecentPlays(),
+    ])
 
     // Auto-activate saved or first available custom userApi
-    const savedApiId = String(settings['common.apiSource'] || '')
+    const savedApiId = String(appStore.settings['common.apiSource'] || '')
     const candidateId =
       userApis.find((u) => u.id === savedApiId)?.id || (userApis.length > 0 ? userApis[0].id : '')
-    const userApiInitPromise = candidateId ? activateUserApi(candidateId, true) : null
+    const userApiInitPromise = candidateId && !appStore.activeUserApiId && !appStore.userApiLoading
+      ? activateUserApi(candidateId, true)
+      : null
 
     // Listen to Rust events: Tray / OpenAPI player controls & Download progress
     cleanupBootstrapListeners()
@@ -956,13 +941,13 @@ export async function bootstrapApp() {
     )
 
     // Sync desktop lyric state if backend already restored it on launch
-    if (Boolean(settings['desktopLyric.enable'])) {
+    if (Boolean(appStore.settings['desktopLyric.enable'])) {
       appStore.desktopLyricOpen = true
       player.syncDesktopLyric()
     }
 
     // Auto-play a track on startup if enabled
-    if (Boolean(settings['player.startupAutoPlay']) && !playerState.currentMusic) {
+    if (Boolean(appStore.settings['player.startupAutoPlay']) && !playerState.currentMusic) {
       void triggerStartupAutoPlay(userApiInitPromise)
     }
   } catch (err) {

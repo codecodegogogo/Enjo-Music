@@ -4,7 +4,7 @@ import { onUnmounted, ref, watch } from 'vue'
 import { usePageRequests } from '@/core/pageRequests'
 import { Play, Plus, Disc3, ChevronLeft, ChevronRight, Loader2 } from 'lucide-vue-next'
 import MusicListTable from '@/components/MusicListTable.vue'
-import { getSongListDetail, getSongListMeta, getSongLists } from '@/core/music'
+import { getSongListDetail, getSongListMeta, getSongLists, getSongListSorts } from '@/core/music'
 import { useTrackPages } from '@/core/useTrackPages'
 import { pushToast, setHeaderBackAction } from '@/core/store'
 import {
@@ -35,14 +35,20 @@ async function loadMetaAndLists(source: OnlineSourceId) {
   reset()
   activeSource.value = source
   selectedList.value = null
+  lists.value = []
+  sortList.value = []
+  hotTags.value = []
+  activeTagId.value = ''
   loading.value = true
   try {
-    const meta = await getSongListMeta(source)
+    const sorts = await getSongListSorts(source)
     if (!current() || request !== metaRequest) return
-    sortList.value = meta.sortList
-    hotTags.value = meta.hotTags.slice(0, 14)
-    activeSortId.value = meta.sortList[0]?.id || ''
-    activeTagId.value = ''
+    sortList.value = sorts
+    activeSortId.value = sorts[0]?.id || ''
+    // Classification comes from a separate request and needn't delay the first cards.
+    void getSongListMeta(source).then((meta) => {
+      if (current() && request === metaRequest) hotTags.value = meta.hotTags.slice(0, 14)
+    }).catch(() => {})
     await fetchLists(1)
   } catch (err) {
     if (current() && request === metaRequest) pushToast('error', `加载歌单分类失败：${err instanceof Error ? err.message : String(err)}`)

@@ -616,6 +616,12 @@ export async function getSearchTips(
   }
 }
 
+export async function getSongListSorts(source: OnlineSourceId): Promise<Array<{ id: string; name: string }>> {
+  await initMusicSdk()
+  const sorts = musicSdk[source]?.songList?.sortList
+  return Array.isArray(sorts) ? sorts : []
+}
+
 export async function getSongListMeta(source: OnlineSourceId) {
   await initMusicSdk()
   const mod = musicSdk[source]?.songList

@@ -6,8 +6,14 @@ export const AGREEMENT_WAIT_MS = 10000
 const KEY = 'enjo.usageAgreement'
 let previewStarted: number | null = null
 
-export async function readAgreementStatus() {
-  if (isTauriRuntime()) return tauriApi.usageAgreementStatus()
+export type AgreementStatus = Awaited<ReturnType<typeof tauriApi.usageAgreementStatus>>
+
+export async function readAgreementStatus(): Promise<AgreementStatus> {
+  if (isTauriRuntime()) {
+    const status = await tauriApi.usageAgreementStatus()
+    if (status.version !== agreement.version) throw new Error('协议版本不一致，请重启软件')
+    return status
+  }
   const raw = localStorage.getItem(KEY)
   let accepted = false
   try { const record = raw ? JSON.parse(raw) : null; accepted = record?.version === agreement.version && typeof record.acceptedAt === 'number' } catch { /* Invalid local record requires confirmation again. */ }

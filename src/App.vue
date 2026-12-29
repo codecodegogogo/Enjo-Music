@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import UsageAgreementModal from '@/components/UsageAgreementModal.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import TitleBar from '@/components/TitleBar.vue'
 import PlayBar from '@/components/PlayBar.vue'
-import PlayDetail from '@/components/PlayDetail.vue'
 import QueueDrawer from '@/components/QueueDrawer.vue'
 import CommentDrawer from '@/components/CommentDrawer.vue'
 import AddToListModal from '@/components/AddToListModal.vue'
@@ -22,6 +21,7 @@ import {
 import '@/core/coverColor'
 import { appStore, applyUiStyleToDom, bootstrapApp } from '@/core/store'
 import { mainInterfaceSuspended } from '@/core/mainWindow'
+import { readAgreementStatus, type AgreementStatus } from '@/core/usageAgreement'
 
 const SearchView = defineAsyncComponent(() => import('@/views/SearchView.vue'))
 const DiscoverView = defineAsyncComponent(() => import('@/views/DiscoverView.vue'))
@@ -33,6 +33,7 @@ const StatisticsView = defineAsyncComponent(() => import('@/views/StatisticsView
 const LocalMusicView = defineAsyncComponent(() => import('@/views/LocalMusicView.vue'))
 const DownloadView = defineAsyncComponent(() => import('@/views/DownloadView.vue'))
 const SettingsView = defineAsyncComponent(() => import('@/views/SettingsView.vue'))
+const PlayDetail = defineAsyncComponent(() => import('@/components/PlayDetail.vue'))
 
 watch(mainInterfaceSuspended, (suspended) => {
   if (!suspended) return
@@ -41,8 +42,26 @@ watch(mainInterfaceSuspended, (suspended) => {
   appStore.addToListTarget = null
 })
 
-const agreementAccepted = ref(false)
+const props = defineProps<{ initialAgreementStatus: AgreementStatus | null }>()
+const agreementStatus = ref(props.initialAgreementStatus)
+const agreementAccepted = ref(props.initialAgreementStatus?.accepted ?? false)
+const checkingAgreement = ref(false)
 let disposed = false
+
+async function retryAgreementStatus() {
+  checkingAgreement.value = true
+  try {
+    const status = await readAgreementStatus()
+    if (disposed) return
+    agreementStatus.value = status
+    if (status.accepted) agreementAccepted.value = true
+  } catch (error) {
+    console.error('无法读取使用协议状态', error)
+  } finally {
+    checkingAgreement.value = false
+  }
+}
+
 function handleKeyboardShortcuts(e: KeyboardEvent) {
   handleLocalKeydown(e)
 }
@@ -78,8 +97,6 @@ watch(
 )
 
 function startApplication() {
-  if (agreementAccepted.value || disposed) return
-  agreementAccepted.value = true
   window.addEventListener('keydown', handleKeyboardShortcuts)
   void bootstrapApp().then(() => {
     if (disposed) return
@@ -89,8 +106,36 @@ function startApplication() {
   void loadListening()
 }
 
+let firstFrame = 0
+let startupTimer: ReturnType<typeof setTimeout> | undefined
+let startupScheduled = false
+function scheduleStartup() {
+  if (startupScheduled) return
+  startupScheduled = true
+  const start = () => {
+    cancelAnimationFrame(firstFrame)
+    clearTimeout(startupTimer)
+    if (!disposed) startApplication()
+  }
+  // Let the shell paint first; still start services if the window is hidden and frames are paused.
+  startupTimer = setTimeout(start, 100)
+  firstFrame = requestAnimationFrame(() => {
+    clearTimeout(startupTimer)
+    startupTimer = setTimeout(start, 0)
+  })
+}
+
+onMounted(() => {
+  if (agreementAccepted.value) scheduleStartup()
+})
+watch(agreementAccepted, (accepted) => {
+  if (accepted) scheduleStartup()
+}, { flush: 'post' })
+
 onUnmounted(() => {
   disposed = true
+  cancelAnimationFrame(firstFrame)
+  clearTimeout(startupTimer)
   stopAutoBackups()
   window.removeEventListener('keydown', handleKeyboardShortcuts)
   void unregisterAllGlobalShortcuts()
@@ -98,7 +143,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <UsageAgreementModal v-if="!agreementAccepted" @accepted="startApplication" />
+  <template v-if="!agreementAccepted">
+    <UsageAgreementModal v-if="agreementStatus" :initial-remaining-ms="agreementStatus.remainingMs" @accepted="agreementAccepted = true" />
+    <div v-else class="fixed inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--ms-bg-solid)] text-[var(--ms-text)]">
+      <p role="status">{{ checkingAgreement ? '正在读取协议状态…' : '无法读取协议状态，请重试' }}</p>
+      <button type="button" class="ms-pill-secondary h-9 px-4" :disabled="checkingAgreement" @click="retryAgreementStatus">重试</button>
+    </div>
+  </template>
   <!-- Keep App and its background services alive; removing this entire branch
        also disposes KeepAlive pages, overlays, observers and visualizers. -->
   <div v-else-if="!mainInterfaceSuspended" class="w-full h-full relative overflow-hidden rounded-[inherit] bg-transparent">

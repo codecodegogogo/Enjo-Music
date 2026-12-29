@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ShieldCheck, Loader2 } from 'lucide-vue-next'
-import { agreement, acceptAgreement, exitBeforeAgreement, readAgreementStatus } from '@/core/usageAgreement'
-import { isTauriRuntime, tauriApi } from '@/services/tauri'
+import { agreement, acceptAgreement, exitBeforeAgreement } from '@/core/usageAgreement'
+import { isTauriRuntime } from '@/services/tauri'
 
+const props = defineProps<{ initialRemainingMs: number }>()
 const emit = defineEmits<{ accepted: [] }>()
-const loading = ref(true)
-const remainingMs = ref(10000)
+const remainingMs = ref(props.initialRemainingMs)
 const saving = ref(false)
 const quitting = ref(false)
 const error = ref('')
@@ -14,24 +14,9 @@ const seconds = computed(() => Math.ceil(remainingMs.value / 1000))
 let timer: ReturnType<typeof setInterval> | undefined
 let alive = true
 
-async function load() {
-  clearInterval(timer)
-  loading.value = true
-  error.value = ''
-  try {
-    const status = await readAgreementStatus()
-    if (!alive) return
-    if (status.version !== agreement.version) throw new Error('协议版本不一致，请重启软件')
-    if (status.accepted) { emit('accepted'); return }
-    const deadline = performance.now() + status.remainingMs
-    const tick = () => { remainingMs.value = Math.max(0, deadline - performance.now()); if (remainingMs.value === 0) clearInterval(timer) }
-    tick()
-    timer = setInterval(tick, 100)
-  } catch (err) { error.value = err instanceof Error ? err.message : '无法读取协议状态，请重试' }
-  finally { loading.value = false }
-}
 async function accept() {
-  if (loading.value || saving.value || quitting.value || remainingMs.value > 0 || error.value) return
+  if (saving.value || quitting.value || remainingMs.value > 0) return
+  error.value = ''
   saving.value = true
   try { await acceptAgreement(); if (alive) emit('accepted') }
   catch (err) { error.value = err instanceof Error ? err.message : '确认记录保存失败，请重试' }
@@ -44,7 +29,14 @@ async function exit() {
   catch (err) { error.value = err instanceof Error ? err.message : '退出失败，请重试' }
   finally { quitting.value = false }
 }
-onMounted(() => { if (isTauriRuntime()) void tauriApi.windowShowMain().catch(() => {}); void load() })
+onMounted(() => {
+  if (remainingMs.value <= 0) return
+  const deadline = performance.now() + remainingMs.value
+  timer = setInterval(() => {
+    remainingMs.value = Math.max(0, deadline - performance.now())
+    if (remainingMs.value === 0) clearInterval(timer)
+  }, 100)
+})
 onUnmounted(() => { alive = false; clearInterval(timer) })
 </script>
 
@@ -62,13 +54,13 @@ onUnmounted(() => { alive = false; clearInterval(timer) })
         </section>
       </div>
       <footer class="px-6 py-4 shrink-0 border-t border-[var(--ms-hairline)] space-y-3">
-        <p v-if="error" role="alert" class="text-[12px] text-[var(--ms-accent)]">{{ error }} <button v-if="!quitting" class="underline ml-1" @click="load">重试</button></p>
+        <p v-if="error" role="alert" class="text-[12px] text-[var(--ms-accent)]">{{ error }}</p>
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <span class="text-[12px] text-[var(--ms-muted)]" role="status">{{ loading ? '正在读取协议状态…' : seconds > 0 ? '请阅读协议，' + seconds + ' 秒后可确认' : '请自主选择是否同意' }}</span>
+          <span class="text-[12px] text-[var(--ms-muted)]" role="status">{{ seconds > 0 ? '请阅读协议，' + seconds + ' 秒后可确认' : '请自主选择是否同意' }}</span>
           <div class="flex items-center gap-2">
             <button type="button" class="ms-pill-secondary h-9 px-3.5" :disabled="quitting" @click="exit">退出软件</button>
             <button type="button" class="ms-pill-secondary h-9 px-3.5" :disabled="quitting" @click="exit">不同意</button>
-            <button type="button" class="ms-pill-primary h-9 px-4 disabled:opacity-40 disabled:cursor-not-allowed" :disabled="loading || saving || quitting || remainingMs > 0 || !!error" @click="accept"><Loader2 v-if="saving" class="w-3.5 h-3.5 animate-spin" />{{ saving ? '正在保存…' : seconds > 0 ? '同意并进入（' + seconds + '）' : '同意并进入' }}</button>
+            <button type="button" class="ms-pill-primary h-9 px-4 disabled:opacity-40 disabled:cursor-not-allowed" :disabled="saving || quitting || remainingMs > 0" @click="accept"><Loader2 v-if="saving" class="w-3.5 h-3.5 animate-spin" />{{ saving ? '正在保存…' : seconds > 0 ? '同意并进入（' + seconds + '）' : '同意并进入' }}</button>
           </div>
         </div>
       </footer>

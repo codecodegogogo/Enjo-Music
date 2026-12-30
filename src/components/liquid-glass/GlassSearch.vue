@@ -16,6 +16,7 @@ import {
   triggerGlobalSearch,
 } from '@/core/store'
 import { shortcutStatus } from '@/core/shortcuts'
+import { visualEffectsLimited } from '@/core/visualPerformance'
 import {
   ONLINE_SOURCES,
   SOURCE_META,
@@ -332,7 +333,7 @@ watch(panelOpen, (isOpen, wasOpen) => {
 const goalHeight = computed(() => HEIGHT + (panelOpen.value && !melting.value ? bodyHeight.value : 0))
 
 function isReducedMotion(): boolean {
-  if (appStore.reduceEffects) return true
+  if (appStore.reduceEffects || visualEffectsLimited.value) return true
   return (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -399,7 +400,7 @@ function animateHostHeight() {
   }
 
   let done = false
-  const engine = appStore.reduceEffects ? null : getGlassEngine()
+  const engine = appStore.reduceEffects || visualEffectsLimited.value ? null : getGlassEngine()
   if (engine) {
     const release = engine.drive((dt) => !done && advance(dt))
     releaseSpringLoop = () => {

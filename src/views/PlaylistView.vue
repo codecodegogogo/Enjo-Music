@@ -290,7 +290,7 @@ const filteredMusics = computed(() => {
 
 function playAll() {
   if (filteredMusics.value.length > 0) {
-    void player.playTrack(filteredMusics.value[0], filteredMusics.value)
+    void player.playTrack(filteredMusics.value[0], filteredMusics.value, 'replace', appStore.activeListId)
   }
 }
 

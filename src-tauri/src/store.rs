@@ -27,7 +27,7 @@ const SETTINGS_BACKUP_EXCLUDED_KEYS: &[&str] = &[
     "desktopLyric.y",
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxySettings {
     pub enable: bool,

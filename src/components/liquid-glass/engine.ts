@@ -2141,9 +2141,14 @@ void main() {
 `
 
 function createEngine(): GlassEngine | null {
+  if (document.documentElement.classList.contains('graphics-limited')) return null
   const glCanvas = document.createElement('canvas')
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
   if (!gl) return null
+  // Keep CSS glass responsive when the driver cannot compile shaders in parallel.
+  // Querying LINK_STATUS on those drivers blocks the first interactive frame.
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
+  if (!parallel) return null
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
     if (!s) return null
@@ -2157,7 +2162,6 @@ function createEngine(): GlassEngine | null {
   const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT)
   const program = gl.createProgram()
   if (!vs || !fs || !program) return null
-  const parallel = gl.getExtension('KHR_parallel_shader_compile')
   const attr = 0
   const link = (target: WebGLProgram, fragment: WebGLShader, done: (success: boolean) => void) => {
     gl.attachShader(target, vs)

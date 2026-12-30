@@ -21,6 +21,7 @@ import {
 import '@/core/coverColor'
 import { appStore, applyUiStyleToDom, bootstrapApp } from '@/core/store'
 import { mainInterfaceSuspended } from '@/core/mainWindow'
+import { visualEffectsLimited } from '@/core/visualPerformance'
 import { readAgreementStatus, type AgreementStatus } from '@/core/usageAgreement'
 
 const SearchView = defineAsyncComponent(() => import('@/views/SearchView.vue'))
@@ -34,6 +35,10 @@ const LocalMusicView = defineAsyncComponent(() => import('@/views/LocalMusicView
 const DownloadView = defineAsyncComponent(() => import('@/views/DownloadView.vue'))
 const SettingsView = defineAsyncComponent(() => import('@/views/SettingsView.vue'))
 const PlayDetail = defineAsyncComponent(() => import('@/components/PlayDetail.vue'))
+const playDetailMounted = ref(false)
+watch(() => appStore.showPlayDetail, (shown) => {
+  if (shown) playDetailMounted.value = true
+}, { immediate: true })
 
 watch(mainInterfaceSuspended, (suspended) => {
   if (!suspended) return
@@ -67,9 +72,9 @@ function handleKeyboardShortcuts(e: KeyboardEvent) {
 }
 
 watch(
-  () => [appStore.vibrancy, appStore.reduceEffects] as const,
-  ([mode, reduceEffects]) => {
-    document.documentElement.classList.toggle('vibrancy-none', mode === 'none' || reduceEffects)
+  () => [appStore.vibrancy, appStore.reduceEffects, visualEffectsLimited.value] as const,
+  ([mode, reduceEffects, limited]) => {
+    document.documentElement.classList.toggle('vibrancy-none', mode === 'none' || reduceEffects || limited)
   },
   { immediate: true },
 )
@@ -190,7 +195,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Full-Window Overlays -->
-    <PlayDetail />
+    <PlayDetail v-if="playDetailMounted" />
     <QueueDrawer />
     <CommentDrawer />
     <AddToListModal />

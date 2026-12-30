@@ -7,6 +7,7 @@ import FavoriteButton from '@/components/FavoriteButton.vue'
 import CommentButton from '@/components/CommentButton.vue'
 import PlayerTransportIcon from '@/components/PlayerTransportIcon.vue'
 import PlayBar from '@/components/PlayBar.vue'
+import CurrentSongMenu from '@/components/CurrentSongMenu.vue'
 import DanmakuView from '@/components/DanmakuView.vue'
 import DanmakuSettings from '@/components/DanmakuSettings.vue'
 import { normalizePlaybackPageMode, type PlaybackPageMode } from '@/core/danmaku'
@@ -58,6 +59,7 @@ import {
 } from '@/core/store'
 
 type NowPlayingTab = PlaybackPageMode
+const songMenu = ref<InstanceType<typeof CurrentSongMenu>>()
 const normalizePlayDetailTab = normalizePlaybackPageMode
 
 const activeTab = computed<NowPlayingTab>({
@@ -1257,7 +1259,7 @@ onUnmounted(() => {
         <!-- ── Left Column: Album Art + Metadata + Scrubber + Transport + Volume ── -->
         <div class="flex flex-col items-center justify-center w-full max-w-[360px] mx-auto">
           <!-- Breathing Album Artwork (scale 1.0 playing -> 0.91 paused) -->
-          <div class="np-anim-cover w-full max-w-[328px] aspect-square flex items-center justify-center mb-6">
+          <div class="np-anim-cover w-full max-w-[328px] aspect-square flex items-center justify-center mb-6" @contextmenu.prevent.stop="songMenu?.open($event)">
             <div
               class="w-full h-full rounded-[16px] overflow-hidden ring-1 ring-white/[0.12] bg-white/[0.06] flex items-center justify-center transition-[transform,opacity] duration-500 ease-out transform-gpu"
               :class="isPlaying ? 'scale-100 opacity-100' : 'scale-[0.91] opacity-90'"
@@ -1280,7 +1282,7 @@ onUnmounted(() => {
           <!-- Track Title / Artist + Quick Action Icons -->
           <div class="np-anim-meta w-full max-w-[328px] flex flex-col items-center">
           <div class="w-full min-w-0 mb-4">
-              <h2 class="text-[21px] font-semibold tracking-[-0.02em] text-white truncate leading-tight">
+              <h2 class="text-[21px] font-semibold tracking-[-0.02em] text-white truncate leading-tight" @contextmenu.prevent.stop="songMenu?.open($event)">
                 {{ playerState.currentMusic?.name || '未在播放' }}
               </h2>
               <div class="flex items-center justify-between gap-2 min-w-0 mt-1">
@@ -1613,6 +1615,7 @@ onUnmounted(() => {
           <template v-else>
             <div
               class="w-56 h-56 rounded-[18px] overflow-hidden ring-1 ring-white/15 bg-white/[0.06] flex items-center justify-center mb-6 transition-transform duration-500"
+              @contextmenu.prevent.stop="songMenu?.open($event)"
               :class="isPlaying ? 'scale-100' : 'scale-95 opacity-90'"
               style="box-shadow: 0 28px 64px rgba(0, 0, 0, 0.5)"
             >
@@ -1624,7 +1627,7 @@ onUnmounted(() => {
               />
               <Music v-else class="w-16 h-16 text-white/30" />
             </div>
-            <h1 class="text-[30px] font-extrabold tracking-[-0.025em] text-white">
+            <h1 class="text-[30px] font-extrabold tracking-[-0.025em] text-white" @contextmenu.prevent.stop="songMenu?.open($event)">
               {{ playerState.currentMusic?.name || '未在播放' }}
             </h1>
             <button v-if="playerState.currentMusic" type="button" class="text-[16px] text-white/60 mt-1.5 hover:text-white focus-visible:text-white outline-none transition-colors cursor-pointer" :title="`搜索歌手：${playerState.currentMusic.singer}`" @click.stop="triggerGlobalSearch(playerState.currentMusic.singer)">{{ playerState.currentMusic.singer }}</button>
@@ -1658,6 +1661,7 @@ onUnmounted(() => {
     </div>
   </Transition>
 
+  <CurrentSongMenu ref="songMenu" />
   <!-- ── Custom Lyric Right-Click Context Menu ── -->
   <Transition
     enter-active-class="transition duration-120 ease-out"

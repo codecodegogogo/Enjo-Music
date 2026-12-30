@@ -23,6 +23,7 @@ import {
   ChevronRight,
 } from 'lucide-vue-next'
 import appIcon from '@/assets/app-icon.png'
+import PlaylistPulse from '@/components/PlaylistPulse.vue'
 import GlassLayer from '@/components/liquid-glass/GlassLayer.vue'
 import type { GlassOptics } from '@/components/liquid-glass/glass-layer'
 import { userApi } from '@/shims/store-bridge'
@@ -347,8 +348,11 @@ function cancelCreateList() {
             </span>
             <span class="truncate">我的收藏</span>
           </span>
-          <span class="text-[11px] text-[var(--ms-faint)] tnum pr-0.5">
-            {{ appStore.listCounts['love'] || 0 }}
+          <span class="flex items-center gap-1.5">
+            <PlaylistPulse list-id="love" />
+            <span class="text-[11px] text-[var(--ms-faint)] tnum pr-0.5">
+              {{ appStore.listCounts['love'] || 0 }}
+            </span>
           </span>
         </button>
 
@@ -379,8 +383,11 @@ function cancelCreateList() {
             </span>
             <span class="truncate">试听列表</span>
           </span>
-          <span class="text-[11px] text-[var(--ms-faint)] tnum pr-0.5">
-            {{ appStore.listCounts['default'] || 0 }}
+          <span class="flex items-center gap-1.5">
+            <PlaylistPulse list-id="default" />
+            <span class="text-[11px] text-[var(--ms-faint)] tnum pr-0.5">
+              {{ appStore.listCounts['default'] || 0 }}
+            </span>
           </span>
         </button>
 
@@ -472,6 +479,7 @@ function cancelCreateList() {
             <span class="truncate">{{ list.name }}</span>
           </span>
           <div class="flex items-center gap-1 shrink-0">
+            <PlaylistPulse :list-id="list.id" />
             <span class="text-[11px] text-[var(--ms-faint)] tnum pr-0.5">
               {{ appStore.listCounts[list.id] || 0 }}
             </span>

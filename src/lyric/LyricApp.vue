@@ -42,6 +42,9 @@ const pointerInToolbar = ref(false)
 const isDragging = ref(false)
 const lockedHovered = ref(false)
 const unlockBtnRef = ref<HTMLElement | null>(null)
+const unlockPending = ref(false)
+const unlockFailed = ref(false)
+let reportedUnlockZone = ''
 let autoHideTimer: number | null = null
 let settingsLoaded = false
 let pendingLockedHover: boolean | null = null
@@ -151,12 +154,22 @@ function reportUnlockZone() {
   if (!el) return
   const rect = el.getBoundingClientRect()
   if (rect.width > 10 && rect.height > 10) {
-    void invoke('set_desktop_lyric_unlock_zone', {
+    const zone = {
       x: rect.left,
       y: rect.top,
       width: rect.width,
       height: rect.height,
-    }).catch(() => {})
+      pixelRatio: window.devicePixelRatio,
+    }
+    const signature = JSON.stringify(zone)
+    if (signature === reportedUnlockZone) return
+    reportedUnlockZone = signature
+    void invoke<boolean>('set_desktop_lyric_unlock_zone', zone).then(hovered => {
+      // Recover an initial hover event that arrived before listeners were mounted.
+      if (hovered && config.value.isLock) lockedHovered.value = true
+    }).catch(() => {
+      if (reportedUnlockZone === signature) reportedUnlockZone = ''
+    })
   }
 }
 
@@ -790,17 +803,24 @@ async function lockWindow() {
   }
 }
 
+function onUnlockPointerDown(event: PointerEvent) {
+  if (event.button === 0) void unlockWindow()
+}
+
 async function unlockWindow() {
+  if (unlockPending.value || !config.value.isLock) return
+  unlockPending.value = true
+  unlockFailed.value = false
+  try {
+    if (isTauri) await invoke('set_desktop_lyric_lock', { locked: false })
+  } catch {
+    unlockFailed.value = true
+    return
+  } finally { unlockPending.value = false }
   lockedHovered.value = false
   config.value = { ...config.value, isLock: false }
   controlsVisible.value = true
   scheduleAutoHide(2200)
-  if (!isTauri) return
-  try {
-    await invoke('set_desktop_lyric_lock', { locked: false })
-  } catch {
-    // ignore
-  }
 }
 
 async function hideWindow() {
@@ -991,22 +1011,25 @@ onUnmounted(() => {
   >
     <!-- Locked-State Hover Unlock Capsule (localized hit-test zone managed by Rust monitor) -->
     <div
-      class="absolute top-2 left-1/2 -translate-x-1/2 z-30 transition-all duration-150 ease-out"
+      class="absolute top-2 left-1/2 -translate-x-1/2 z-30 transition-opacity duration-150 ease-out"
       :class="
         config.isLock && lockedHovered
-          ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
-          : 'opacity-0 -translate-y-1 scale-95 pointer-events-none'
+          ? 'opacity-100 pointer-events-auto'
+          : 'opacity-0 pointer-events-none'
       "
     >
       <button
         ref="unlockBtnRef"
         type="button"
-        class="h-8 px-3.5 rounded-full inline-flex items-center gap-1.5 text-[12px] font-medium text-white bg-[rgba(18,18,22,0.88)] hover:bg-[rgba(28,28,34,0.96)] border border-white/[0.18] shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-md transition active:scale-95 cursor-pointer"
-        title="解除桌面歌词锁定"
+        class="w-8 h-8 rounded-full inline-flex items-center justify-center text-white bg-[rgba(18,18,22,0.88)] hover:bg-[rgba(28,28,34,0.96)] border border-white/[0.18] shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-md transition-colors cursor-pointer disabled:opacity-60"
+        :title="unlockFailed ? '解锁失败，请重试' : '解除桌面歌词锁定'"
+        aria-label="解除桌面歌词锁定"
+        :disabled="unlockPending"
+        @pointerdown.stop="onUnlockPointerDown"
+        @mousedown.stop
         @click.stop="unlockWindow"
       >
         <Unlock class="w-3.5 h-3.5 text-amber-300 shrink-0" />
-        <span>解锁桌面歌词</span>
       </button>
     </div>
 

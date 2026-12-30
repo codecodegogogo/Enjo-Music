@@ -4,6 +4,7 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { appStore } from '@/core/store'
+import { visualEffectsLimited } from '@/core/visualPerformance'
 import { drawAround, drawDom } from './dom-snapshot'
 import {
   BUD,
@@ -132,7 +133,7 @@ const roomY = computed(() =>
   Math.max(0, typeof props.slack === 'number' ? props.slack : (props.slack.y ?? 0)),
 )
 const fixedWidth = computed(() => typeof props.slack === 'object' && !!props.slack.fixedWidth)
-const effectiveDisabled = computed(() => props.disabled || appStore.reduceEffects)
+const effectiveDisabled = computed(() => props.disabled || appStore.reduceEffects || visualEffectsLimited.value)
 
 let pokeFn: (() => void) | null = null
 let pulseFn: (() => void) | null = null

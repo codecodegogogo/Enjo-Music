@@ -7,6 +7,7 @@ mod http_bridge;
 mod local_music;
 mod open_api;
 mod paths;
+mod playback_session;
 mod store;
 mod tray;
 mod updates;
@@ -86,6 +87,9 @@ fn get_app_info(state: State<'_, AppState>) -> AppInfoResponse {
 fn get_settings(state: State<'_, AppState>) -> Value {
     state.settings.get_all()
 }
+
+#[tauri::command]
+fn get_visual_performance_policy() -> Option<bool> { window::requires_balanced_graphics() }
 
 fn resolve_is_dark(win: &tauri::WebviewWindow, theme: &str) -> bool {
     match theme {
@@ -197,13 +201,15 @@ fn get_launch_at_login() -> bool {
 }
 
 #[tauri::command]
-fn get_app_data(state: State<'_, AppState>, key: String) -> Option<Value> {
-    state.settings.get_app_data(&key)
+async fn get_app_data(state: State<'_, AppState>, key: String) -> Result<Option<Value>, String> {
+    let settings = state.settings.clone();
+    tauri::async_runtime::spawn_blocking(move || settings.get_app_data(&key)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn set_app_data(state: State<'_, AppState>, key: String, value: Value) -> Result<(), String> {
-    state.settings.set_app_data(&key, value)
+async fn set_app_data(state: State<'_, AppState>, key: String, value: Value) -> Result<(), String> {
+    let settings = state.settings.clone();
+    tauri::async_runtime::spawn_blocking(move || settings.set_app_data(&key, value)).await.map_err(|e| e.to_string())?
 }
 
 // ==================== HTTP Bridge ====================
@@ -225,13 +231,15 @@ fn lx_http_cancel(state: State<'_, AppState>, id: String) {
 // ==================== UserAPI Custom Sources ====================
 
 #[tauri::command]
-fn user_api_list(state: State<'_, AppState>) -> Vec<UserApiSummary> {
-    state.user_api.list_summaries()
+async fn user_api_list(state: State<'_, AppState>) -> Result<Vec<UserApiSummary>, String> {
+    let api = state.user_api.clone();
+    tauri::async_runtime::spawn_blocking(move || api.list_summaries()).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn user_api_get_script(state: State<'_, AppState>, id: String) -> Option<UserApiScript> {
-    state.user_api.get_script(&id)
+async fn user_api_get_script(state: State<'_, AppState>, id: String) -> Result<Option<UserApiScript>, String> {
+    let api = state.user_api.clone();
+    tauri::async_runtime::spawn_blocking(move || api.get_script(&id)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -299,8 +307,9 @@ fn user_api_remove(state: State<'_, AppState>, ids: Vec<String>) -> Result<(), S
 // ==================== SQLite Playlist / Cache Commands ====================
 
 #[tauri::command]
-fn db_get_user_lists(state: State<'_, AppState>) -> Result<Vec<UserListRecord>, String> {
-    state.db.get_user_lists()
+async fn db_get_user_lists(state: State<'_, AppState>) -> Result<Vec<UserListRecord>, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_user_lists()).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -329,22 +338,26 @@ async fn db_get_list_musics(
     offset: u32,
     limit: u32,
 ) -> Result<Vec<MusicInfoRecord>, String> {
-    state.db.get_list_musics(&list_id, offset, limit)
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_list_musics(&list_id, offset, limit)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 async fn db_get_list_covers(state: State<'_, AppState>, list_id: String) -> Result<Vec<String>, String> {
-    state.db.get_list_covers(&list_id)
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_list_covers(&list_id)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 async fn db_get_love_ids(state: State<'_, AppState>) -> Result<Vec<String>, String> {
-    state.db.get_love_ids()
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_love_ids()).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn db_get_list_music_counts(state: State<'_, AppState>) -> Result<HashMap<String, usize>, String> {
-    state.db.get_list_music_counts()
+async fn db_get_list_music_counts(state: State<'_, AppState>) -> Result<HashMap<String, usize>, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_list_music_counts()).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -374,13 +387,15 @@ fn db_clear_list_musics(state: State<'_, AppState>, list_id: String) -> Result<(
 }
 
 #[tauri::command]
-fn db_get_music_url(state: State<'_, AppState>, id: String) -> Result<Option<String>, String> {
-    state.db.get_music_url(&id)
+async fn db_get_music_url(state: State<'_, AppState>, id: String) -> Result<Option<String>, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_music_url(&id)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn db_save_music_url(state: State<'_, AppState>, id: String, url: String) -> Result<(), String> {
-    state.db.save_music_url(&id, &url)
+async fn db_save_music_url(state: State<'_, AppState>, id: String, url: String) -> Result<(), String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.save_music_url(&id, &url)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1178,8 +1193,9 @@ fn import_legacy_lx_data(
 // ==================== Downloads ====================
 
 #[tauri::command]
-fn download_get_list(state: State<'_, AppState>) -> Result<Vec<DownloadTaskRecord>, String> {
-    state.db.get_download_list()
+async fn download_get_list(state: State<'_, AppState>) -> Result<Vec<DownloadTaskRecord>, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_download_list()).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1356,16 +1372,9 @@ fn set_desktop_lyric_unlock_zone(
     y: f64,
     width: f64,
     height: f64,
-) {
-    state.lyric_runtime.set_unlock_zone(x, y, width, height);
-    // Sync current locked hover state back to WebView2 in case an initial event arrived before mount
-    if state.lyric_runtime.is_locked_hovered() {
-        let _ = app.emit_to(
-            "desktop-lyric",
-            "lx://desktop-lyric-locked-hover",
-            json!({ "hovered": true }),
-        );
-    }
+    pixel_ratio: Option<f64>,
+) -> bool {
+    window::set_desktop_lyric_unlock_zone(&app, &state.lyric_runtime, window::LogicalRect { x, y, width, height }, pixel_ratio)
 }
 
 #[tauri::command]
@@ -1646,7 +1655,7 @@ fn tray_show_main(app: AppHandle) {
 
 #[tauri::command]
 fn tray_quit_app(app: AppHandle) {
-    tray::quit_app(&app);
+    playback_session::request_exit(&app);
 }
 
 #[tauri::command]
@@ -1671,6 +1680,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(usage_agreement::UsageAgreementState::default())
+        .manage(playback_session::ExitCheckpoint::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -1740,8 +1750,8 @@ pub fn run() {
                 applied_tray_payload_seq: AtomicU64::new(0),
             });
 
-            // Pre-create hidden custom tray menu window so first right-click opens instantaneously
-            let _ = tray::ensure_tray_menu_window(&handle);
+            // The tray click handler creates this WebView on demand. Creating a second
+            // browser during main-window startup competes with the first interactive frame.
 
             // Safety fallback: ensure main window is revealed even if frontend fails to signal ready
             {
@@ -1850,18 +1860,8 @@ pub fn run() {
                                 }
                             }
                         } else {
-                            if let Some(state) = app_handle.try_state::<AppState>() {
-                                state.downloader.pause_all();
-                                let _ = state.db.pause_unfinished_downloads();
-                                state.open_api.signal_shutdown_nonblocking();
-                                window::flush_desktop_lyric_bounds(
-                                    app_handle,
-                                    &state.lyric_runtime,
-                                    &state.settings,
-                                );
-                                state.lyric_runtime.stop_hover_monitor();
-                            }
-                            app_handle.exit(0);
+                            api.prevent_close();
+                            playback_session::request_exit(app_handle);
                         }
                     }
                     _ => {}
@@ -1931,9 +1931,14 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            get_visual_performance_policy,
+            playback_session::cache_playback_cover,
             get_app_info,
             usage_agreement::usage_agreement_status,
             usage_agreement::usage_agreement_accept,
+            playback_session::get_playback_session,
+            playback_session::save_playback_session,
+            playback_session::playback_session_exit_ready,
             updates::check_release,
             updates::install_release,
             get_settings,

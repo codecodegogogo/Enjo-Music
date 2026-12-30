@@ -1,11 +1,15 @@
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
+import { apiSource, userApi } from '@/shims/store-bridge'
+import { UpcomingTracks, upcomingTrackKey } from './upcomingTracks'
 import { listening } from './listening'
 import { explorationInterval, normalizeExplorationBases, normalizeExplorationTags, type ExplorationLevel, type ExplorationBasis, type ExplorationTags } from './exploration'
 import { getExplorationCatalogTracks } from './explorationCatalog'
+import { explorationSongKey, isExplorationBlocked, loadExplorationFeedback } from './explorationFeedback'
 import { isTauriRuntime, tauriApi } from '@/services/tauri'
 import type { LyricInfo, MusicInfo, PlayMode } from '@/types/lx'
 import { findActiveLyricIndex, parseLyrics, type LyricLine } from './lyric'
 import { computeLyricLineProgress } from './desktopLyric'
+import type { PlaybackSession } from './playbackSession'
 import {
   QualityMissingError,
   durationMismatch,
@@ -28,9 +32,11 @@ export interface AudioOutputDeviceOption {
 
 export interface PlayerState {
   queue: MusicInfo[]
+  queueListId: string
   currentIndex: number
   currentMusic: MusicInfo | null
   picUrl: string
+  cachedPicUrl: string
   status: 'idle' | 'loading' | 'playing' | 'paused' | 'error'
   statusText: string
   currentTime: number
@@ -67,9 +73,11 @@ export interface PlayerState {
 
 export const playerState = reactive<PlayerState>({
   queue: [],
+  queueListId: '',
   currentIndex: -1,
   currentMusic: null,
   picUrl: '',
+  cachedPicUrl: '',
   status: 'idle',
   statusText: '',
   currentTime: 0,
@@ -154,9 +162,11 @@ interface LoadAndPlayOptions {
   shouldPlay?: boolean
   preserveTrackState?: boolean
   recordPlay?: boolean
+  sourceReady?: Promise<void>
 }
 
 class AudioPlayerController {
+  private restoredTrack: { music: MusicInfo; sourceReady: Promise<void> } | null = null
   private audio: HTMLAudioElement | null = null
   private audioCtx: AudioContext | null = null
   private boundToAudioGraph = false
@@ -173,7 +183,30 @@ class AudioPlayerController {
   private nextLineTimerId: number | null = null
   private retriedCurrent = false
   private assignedUrl = ''
-  private prefetchedKey = ''
+  private preparationCheckAt = 0
+  private preparationApi: unknown
+  private preparationApiVersion = 0
+  private randomFuture: MusicInfo[] = []
+  private randomCurrent = ''
+  private upcomingPlanCache?: { queue: MusicInfo[]; current: string; index: number; mode: PlayMode; targets: MusicInfo[] }
+  private upcoming = new UpcomingTracks({
+    resolve: (music, signal, refresh) => resolveMusicUrl(music, playerState.quality, false, refresh, playerState.whenQualityMissing,
+      { playback: true, prefetch: true, signal, active: () => !signal.aborted }),
+    createAudio: (music, link) => {
+      const audio = new Audio()
+      audio.preload = 'metadata'
+      audio.volume = 0
+      if (music.source === 'local' || link.isLocalFile) audio.crossOrigin = 'anonymous'
+      else audio.removeAttribute('crossorigin')
+      if (playerState.audioOutputDevice && typeof audio.setSinkId === 'function') void audio.setSinkId(playerState.audioOutputDevice).catch(() => {})
+      return audio
+    },
+    rejectAudio: (music, link, duration) => {
+      if (!durationMismatch(music, duration)) return false
+      rejectMismatchedAudio(link.url)
+      return true
+    },
+  })
   private retriedLocalNoCors = false
   private consecutiveFailures = 0
   private retryTimerId: number | null = null
@@ -201,6 +234,65 @@ class AudioPlayerController {
   private crossfadePreparingKey = ''
   private crossfadeRandomPick: { sourceToken: number; nextIdx: number; musicId: string } | null = null
 
+  constructor() {
+    watch(() => [playerState.status, playerState.statusText, playerState.currentMusic, playerState.currentIndex, playerState.queue,
+      playerState.queue.length, ...playerState.queue.slice(Math.max(0, playerState.currentIndex + 1), playerState.currentIndex + 4),
+      playerState.playMode, playerState.quality, playerState.whenQualityMissing, playerState.audioOutputDevice,
+      playerState.crossfadeEnabled, playerState.explorationMode, playerState.explorationLevel, apiSource.value, userApi.apis], () => {
+      this.preparationCheckAt = 0
+      this.upcomingPlanCache = undefined
+      this.prefetchNext(this.playbackPosition())
+    }, { flush: 'post' })
+  }
+
+  private preparationScope() {
+    if (this.preparationApi !== userApi.apis) { this.preparationApi = userApi.apis; this.preparationApiVersion++ }
+    return JSON.stringify([apiSource.value, this.preparationApiVersion, playerState.quality, playerState.whenQualityMissing, playerState.audioOutputDevice])
+  }
+
+  private upcomingPlan() {
+    const queue = playerState.queue, current = playerState.currentMusic
+    if (!current || queue.length < 2 || playerState.playMode === 'singleLoop' || playerState.playMode === 'none') return []
+    const currentKey = upcomingTrackKey(current)
+    const allowed = (track: MusicInfo) => upcomingTrackKey(track) !== currentKey &&
+      (track.meta?._enjoExploration !== true || !isExplorationBlocked(track))
+    const cached = this.upcomingPlanCache
+    if (cached && cached.queue === queue && cached.current === currentKey && cached.index === playerState.currentIndex &&
+        cached.mode === playerState.playMode && cached.targets.every(track => queue.includes(track) && allowed(track))) return cached.targets
+    const remember = (targets: MusicInfo[]) => {
+      this.upcomingPlanCache = { queue, current: currentKey, index: playerState.currentIndex, mode: playerState.playMode, targets }
+      return targets
+    }
+    if (playerState.playMode === 'random') {
+      if (this.randomCurrent !== currentKey) {
+        const index = this.randomFuture.findIndex(track => upcomingTrackKey(track) === currentKey)
+        this.randomFuture = index < 0 ? [] : this.randomFuture.slice(index + 1)
+        this.randomCurrent = currentKey
+      }
+      this.randomFuture = this.randomFuture.map(track => queue.find(item => upcomingTrackKey(item) === upcomingTrackKey(track)))
+        .filter((track): track is MusicInfo => !!track && allowed(track))
+      const first = queue[this.pickRandomNextIndex()]
+      if (first && allowed(first)) this.randomFuture = [first, ...this.randomFuture.filter(track => upcomingTrackKey(track) !== upcomingTrackKey(first))]
+      const used = new Set(this.randomFuture.map(upcomingTrackKey))
+      const candidates = queue.filter(track => allowed(track) && !used.has(upcomingTrackKey(track)) && track.meta?._enjoExploration !== true)
+      while (this.randomFuture.length < 3 && candidates.length) {
+        const [track] = candidates.splice(Math.floor(Math.random() * candidates.length), 1)
+        this.randomFuture.push(track)
+      }
+      return remember(this.randomFuture.slice(0, 3))
+    }
+    this.randomFuture = []
+    this.randomCurrent = ''
+    const plan: MusicInfo[] = []
+    for (let offset = 1; offset < queue.length && plan.length < 3; offset++) {
+      const index = playerState.currentIndex + offset
+      if (index >= queue.length && playerState.playMode === 'list') break
+      const track = queue[(index + queue.length) % queue.length]
+      if (track && allowed(track)) plan.push(track)
+    }
+    return remember(plan)
+  }
+
   setNotifier(fn: (type: 'success' | 'error' | 'info', msg: string) => void) {
     this.toastFn = fn
   }
@@ -215,6 +307,47 @@ class AudioPlayerController {
 
   setOnTrackPlayed(fn: (music: MusicInfo) => void) {
     this.onTrackPlayedFn = fn
+  }
+
+  restorePlaybackSession(session: PlaybackSession, sourceReady: Promise<void>) {
+    if (playerState.currentMusic || playerState.queue.length || this.loadToken !== 0) return false
+    playerState.queue = session.queue
+    playerState.queueListId = session.queueListId || ''
+    playerState.currentIndex = session.currentIndex
+    const music = session.currentMusic
+    if (!music) return true
+    playerState.currentMusic = music
+    this.restoredTrack = { music: playerState.currentMusic, sourceReady }
+    playerState.currentTime = session.position
+    playerState.duration = session.duration
+    playerState.lyricOffsetMs = session.lyricOffsetMs
+    playerState.picUrl = session.picUrl || music.meta.picUrl || ''
+    playerState.cachedPicUrl = session.cachedCover || ''
+    playerState.status = 'paused'
+    this.updateMediaSession(music)
+    this.syncStatusToBackend()
+    return true
+  }
+
+  resumeRestoredTrack() {
+    const restored = this.restoredTrack
+    if (!restored || restored.music !== playerState.currentMusic || playerState.status === 'loading' ||
+        playerState.status === 'playing') return false
+    this.consecutiveFailures = 0
+    void this.loadAndPlay(restored.music, playerState.status === 'error', false, {
+      resumeAt: playerState.currentTime,
+      preserveTrackState: true,
+      recordPlay: false,
+      sourceReady: restored.music.source === 'local' ? undefined : restored.sourceReady,
+    })
+    return true
+  }
+
+  playbackPosition() {
+    const time = playerState.status === 'playing' && this.audio && !this.audio.paused
+      ? this.audio.currentTime
+      : playerState.currentTime
+    return Number.isFinite(time) ? Math.max(0, time) : 0
   }
 
   setPlayErrorSettings(retryDelay: unknown, maxFailures: unknown) {
@@ -280,6 +413,9 @@ class AudioPlayerController {
 
   private async refreshExplorationCandidates() {
     if (!playerState.explorationMode || playerState.queue.length < 2 || this.explorationSearching) return
+    try { await loadExplorationFeedback() }
+    catch { playerState.explorationStatusText = '无法读取探索偏好，请稍后重试'; return }
+    if (!playerState.explorationMode || this.explorationSearching) return
     const alreadyMixedAhead = this.hasPendingExplorationTracks()
     if (alreadyMixedAhead) return
     const token = ++this.explorationSearchToken
@@ -290,7 +426,7 @@ class AudioPlayerController {
     const orderedSeeds = [
       queue[playerState.currentIndex],
       ...queue.filter((_, index) => index !== playerState.currentIndex),
-    ].filter((track): track is MusicInfo => Boolean(track))
+    ].filter((track): track is MusicInfo => Boolean(track) && !isExplorationBlocked(track))
     const seedBySinger = new Map<string, MusicInfo>()
     for (const track of orderedSeeds) {
       const singer = track.singer.trim()
@@ -332,7 +468,7 @@ class AudioPlayerController {
         const seenSongs = new Set<string>()
         return tracks.filter((track) => {
           const key = songKey(track)
-          if (!track.id || queuedIds.has(track.id) || queuedSongs.has(key) || seenIds.has(track.id) || seenSongs.has(key)) return false
+          if (!track.id || isExplorationBlocked(track) || queuedIds.has(track.id) || queuedSongs.has(key) || seenIds.has(track.id) || seenSongs.has(key)) return false
           seenIds.add(track.id)
           seenSongs.add(key)
           return true
@@ -384,6 +520,7 @@ class AudioPlayerController {
   }
 
   private mixExplorationTracks(): number {
+    this.explorationCandidates = this.explorationCandidates.filter(track => !isExplorationBlocked(track))
     if (!playerState.explorationMode || this.explorationCandidates.length === 0) return 0
     const currentIndex = playerState.currentIndex
     const remainingCount = Math.max(0, playerState.queue.length - currentIndex - 1)
@@ -418,6 +555,9 @@ class AudioPlayerController {
     const originalCount = current?.meta?._enjoExploration === true ? 0 : this.explorationOriginalCount + 1
     const explorationIndex = playerState.queue.findIndex((track, index) => index !== playerState.currentIndex && track.meta?._enjoExploration === true && track.meta?._enjoExplorationPlayed !== true)
     if (playerState.explorationMode && originalCount >= explorationInterval(playerState.explorationLevel) && explorationIndex >= 0) return explorationIndex
+    const reserved = this.randomFuture[0]
+    const reservedIndex = reserved ? playerState.queue.findIndex((track, index) => index !== playerState.currentIndex && upcomingTrackKey(track) === upcomingTrackKey(reserved)) : -1
+    if (reservedIndex >= 0) return reservedIndex
     const indices = playerState.queue.map((_, index) => index).filter(index => index !== playerState.currentIndex && (!playerState.explorationMode || playerState.queue[index].meta?._enjoExploration !== true))
     return indices.length ? indices[Math.floor(Math.random() * indices.length)] : (playerState.currentIndex + 1) % playerState.queue.length
   }
@@ -429,6 +569,41 @@ class AudioPlayerController {
       current.meta._enjoExplorationPlayed = true
       this.explorationOriginalCount = 0
     } else this.explorationOriginalCount++
+  }
+
+  async excludeExplorationSong(music: Pick<MusicInfo, 'name' | 'singer'>) {
+    const key = explorationSongKey(music)
+    this.explorationCandidates = this.explorationCandidates.filter(track => explorationSongKey(track) !== key)
+    this.clearPreparedCrossfade()
+    const current = playerState.currentMusic
+    const skipCurrent = playerState.explorationMode && current && explorationSongKey(current) === key
+    // Purge injected exploration tracks only; the user's own playlist remains intact.
+    for (let index = playerState.queue.length - 1; index >= 0; index--) {
+      const track = playerState.queue[index]
+      if (track.meta?._enjoExploration !== true || explorationSongKey(track) !== key) continue
+      playerState.queue.splice(index, 1)
+      if (index <= playerState.currentIndex) playerState.currentIndex--
+    }
+    if (!skipCurrent) return
+    const available = playerState.queue.map((track, index) => ({ track, index }))
+      .filter(({ track }) => explorationSongKey(track) !== key)
+    const next = playerState.playMode === 'random'
+      ? available[Math.floor(Math.random() * available.length)]
+      : available.find(({ index }) => index > playerState.currentIndex) || available[0]
+    if (next) {
+      playerState.currentIndex = next.index
+      await this.loadAndPlay(next.track, false)
+      if (!this.hasPendingExplorationTracks()) void this.refreshExplorationCandidates()
+    } else {
+      this.loadToken++
+      this.restoredTrack = null
+      this.clearRetryTimer()
+      this.cancelAllCrossfade(false)
+      this.pause()
+      playerState.status = 'paused'
+      if (!playerState.queue.length) playerState.queueListId = ''
+      this.syncStatusToBackend()
+    }
   }
 
   async listAudioOutputDevices(): Promise<AudioOutputDeviceOption[]> {
@@ -643,23 +818,18 @@ class AudioPlayerController {
       }
     }
 
+    this.prefetchNext(currentSec)
     if (playerState.crossfadeEnabled) this.checkCrossfade(currentSec)
-    else this.prefetchNext(currentSec)
   }
 
   private prefetchNext(currentSec: number) {
+    if (playerState.crossfadeEnabled && this.crossfadePreparingKey) return
+    if (Date.now() - this.preparationCheckAt < 400) return
+    this.preparationCheckAt = Date.now()
     const remaining = playerState.duration - currentSec
-    if (remaining > 12 || remaining < 0.5 || playerState.status !== 'playing' ||
-        playerState.queue.length < 2 || !['list', 'listLoop'].includes(playerState.playMode)) return
-    const index = playerState.currentIndex + 1
-    const next = playerState.queue[index] ?? (playerState.playMode === 'listLoop' ? playerState.queue[0] : null)
-    if (!next || next.source === 'local') return
-    const token = this.loadToken
-    const key = [token, next.id, playerState.quality, playerState.whenQualityMissing].join(':')
-    if (this.prefetchedKey === key) return
-    this.prefetchedKey = key
-    void resolveMusicUrl(next, playerState.quality, false, false, playerState.whenQualityMissing,
-      { playback: true, prefetch: true, active: () => token === this.loadToken }).catch(() => {})
+    this.upcoming.update(this.upcomingPlan(), this.preparationScope(), apiSource.value,
+      playerState.currentMusic ? upcomingTrackKey(playerState.currentMusic) : '', playerState.status === 'playing' && playerState.statusText !== '缓冲中...',
+      !playerState.crossfadeEnabled && remaining > 0.5 && remaining <= 18)
   }
 
   // ==================== Crossfade Engine ====================
@@ -838,7 +1008,10 @@ class AudioPlayerController {
     this.crossfadePreparingKey = key
 
     try {
-      const resolved = await resolveMusicUrl(
+      const scope = this.preparationScope()
+      const cached = this.upcoming.getLink(music, scope)
+      this.upcoming.hold()
+      const resolved = cached || await this.upcoming.waitForActive(music, scope) || await resolveMusicUrl(
         music,
         playerState.quality,
         playerState.autoSwitchSource,
@@ -1080,7 +1253,8 @@ class AudioPlayerController {
       this.retryTimerId = window.setTimeout(() => {
         this.retryTimerId = null
         if (playerState.status === 'error' && this.loadToken === effectiveToken && playerState.currentMusic) {
-          void this.loadAndPlay(playerState.currentMusic, true)
+          void this.loadAndPlay(playerState.currentMusic, true, false,
+            this.restoredTrack ? this.getCurrentTrackReloadOptions() : undefined)
         }
       }, retrySeconds * 1000)
       return
@@ -1098,7 +1272,9 @@ class AudioPlayerController {
         audio.pause()
         if (!this.retriedCurrent) {
           this.retriedCurrent = true
-          void this.loadAndPlay(music, true, false, { shouldPlay: playerState.status !== 'paused' })
+          void this.loadAndPlay(music, true, false, this.restoredTrack
+            ? this.getCurrentTrackReloadOptions()
+            : { shouldPlay: playerState.status !== 'paused' })
         } else {
           this.loadToken++
           this.resetAudioElement()
@@ -1124,6 +1300,7 @@ class AudioPlayerController {
     })
     audio.addEventListener('playing', () => {
       if (this.audio !== audio) return
+      this.restoredTrack = null
       if (playerState.currentMusic) listening.start(playerState.currentMusic, audio)
       playerState.status = 'playing'
       playerState.statusText = ''
@@ -1156,6 +1333,7 @@ class AudioPlayerController {
 
     audio.addEventListener('waiting', () => {
       if (this.audio !== audio) return
+      this.upcoming.suspend()
       listening.pause(audio)
       this.stopPlayTicker()
       if (playerState.currentMusic) {
@@ -1198,7 +1376,8 @@ class AudioPlayerController {
         !this.retriedLocalNoCors
       ) {
         this.retriedLocalNoCors = true
-        void this.loadAndPlay(playerState.currentMusic, false, true)
+        void this.loadAndPlay(playerState.currentMusic, false, true,
+          this.restoredTrack ? this.getCurrentTrackReloadOptions() : undefined)
         return
       }
       const msg =
@@ -1368,9 +1547,15 @@ class AudioPlayerController {
     music: MusicInfo,
     list?: MusicInfo[],
     queueMode: 'replace' | 'append' = 'replace',
+    sourceListId?: string,
   ) {
     this.consecutiveFailures = 0
     const hasList = Boolean(list && list.length > 0)
+    // Browsing another list does not change the origin of the playing queue.
+    if (hasList && queueMode === 'replace') playerState.queueListId = sourceListId || ''
+    else if (sourceListId !== undefined && (hasList || !playerState.queue.length)) {
+      playerState.queueListId = sourceListId
+    }
 
     if (queueMode === 'replace' && hasList) {
       playerState.queue = [...list!]
@@ -1468,6 +1653,7 @@ class AudioPlayerController {
     }
 
     if (matches(playerState.currentMusic)) {
+      this.restoredTrack = null
       listening.finish(this.audio)
       this.loadToken++
       this.cancelAllCrossfade(false)
@@ -1509,7 +1695,9 @@ class AudioPlayerController {
   private getCurrentTrackReloadOptions(): LoadAndPlayOptions {
     const audioTime = this.audio?.currentTime
     const resumeAt =
-      audioTime !== undefined && Number.isFinite(audioTime) ? audioTime : playerState.currentTime
+      !this.restoredTrack && audioTime !== undefined && Number.isFinite(audioTime)
+        ? audioTime
+        : playerState.currentTime
     return {
       resumeAt: Math.max(0, resumeAt),
       shouldPlay: playerState.status !== 'paused' && playerState.status !== 'idle',
@@ -1520,7 +1708,7 @@ class AudioPlayerController {
 
   reloadCurrentTrackForQuality() {
     const music = playerState.currentMusic
-    if (!music || music.source === 'local') return
+    if (!music || music.source === 'local' || this.restoredTrack?.music === music) return
     void this.loadAndPlay(music, false, false, this.getCurrentTrackReloadOptions())
   }
 
@@ -1530,6 +1718,18 @@ class AudioPlayerController {
     forceNoCors = false,
     options: LoadAndPlayOptions = {},
   ) {
+    if (music.meta?._enjoExploration === true && isExplorationBlocked(music)) {
+      const wasCurrent = playerState.explorationMode && playerState.currentMusic && explorationSongKey(playerState.currentMusic) === explorationSongKey(music)
+      await this.excludeExplorationSong(music)
+      if (!wasCurrent && playerState.queue.length) await this.next()
+      else if (!playerState.queue.length) { this.loadToken++; this.pause() }
+      return
+    }
+    if (!options.preserveTrackState) this.restoredTrack = null
+    const prepared = !forceRefresh ? this.upcoming.take(music, this.preparationScope()) : undefined
+    this.upcoming.suspend()
+    const restoring = this.restoredTrack?.music === playerState.currentMusic &&
+      playerState.currentMusic?.id === music.id
     this.clearRetryTimer()
     if (options.preserveTrackState || forceRefresh || forceNoCors) listening.pause(this.audio)
     else listening.finish(this.audio, playerState.status !== 'error')
@@ -1548,7 +1748,11 @@ class AudioPlayerController {
       if (import.meta.env.DEV) console.debug('[播放耗时]', token, stage, Math.round(ms), 'ms')
     }
     // A pending load must never resume or receive events from the previous recording.
-    if (this.audio?.src || (!useCors && this.boundToAudioGraph)) {
+    if (prepared) {
+      this.resetAudioElement()
+      this.audio = prepared.audio
+      this.bindAudioListeners(prepared.audio)
+    } else if (this.audio?.src || (!useCors && this.boundToAudioGraph)) {
       this.resetAudioElement()
     } else if (this.audio) {
       try {
@@ -1560,8 +1764,9 @@ class AudioPlayerController {
     const audio = this.ensureAudio()
 
     playerState.currentMusic = music
+    if (!options.preserveTrackState) playerState.cachedPicUrl = ''
     playerState.status = 'loading'
-    playerState.statusText = options.preserveTrackState ? '正在切换音质...' : '正在解析音源...'
+    playerState.statusText = options.sourceReady ? '正在初始化音源...' : '正在获取播放地址...'
     if (options.preserveTrackState) {
       playerState.currentTime = Math.max(0, options.resumeAt || 0)
     } else {
@@ -1575,20 +1780,28 @@ class AudioPlayerController {
     }
     this.syncStatusToBackend()
 
-    if (!options.preserveTrackState) {
-      // Fetch cover and lyrics in parallel with audio URL so UI updates instantaneously
+    const loadTrackAssets = () => {
+      if (options.preserveTrackState && !restoring) return
+      // Give the playback address and audio connection priority over ancillary requests.
       void resolvePic(music).then((pic) => {
         if (token === this.loadToken && pic) {
           playerState.picUrl = pic
           this.updateMediaSession(music)
           this.syncStatusToBackend()
         }
-      })
+      }).catch(() => {})
       void this.loadLyrics(music)
     }
 
     try {
-      const resolved = await resolveMusicUrl(
+      if (options.sourceReady) {
+        const sourceStarted = performance.now()
+        await options.sourceReady
+        trace('音源初始化', performance.now() - sourceStarted)
+      }
+      if (token !== this.loadToken) return
+      playerState.statusText = '正在获取播放地址...'
+      const resolved = prepared?.link || await resolveMusicUrl(
         music,
         playerState.quality,
         playerState.autoSwitchSource,
@@ -1627,10 +1840,15 @@ class AudioPlayerController {
         this.currentAudioCorsSafe = false
       }
       this.assignedUrl = resolved.url
-      targetAudio.src = resolved.url
+      playerState.statusText = '正在缓冲音频...'
+      if (!prepared || targetAudio !== prepared.audio) targetAudio.src = resolved.url
+      else {
+        targetAudio.preload = 'auto'
+        if (Number.isFinite(targetAudio.duration)) playerState.duration = targetAudio.duration
+      }
       const buffering = performance.now()
       targetAudio.volume = playerState.isMute ? 0 : playerState.volume
-      if (options.preserveTrackState && options.resumeAt && options.resumeAt > 0) {
+      if (options.resumeAt && options.resumeAt > 0) {
         const restorePosition = () => {
           if (token !== this.loadToken || this.audio !== targetAudio) return
           const duration = targetAudio.duration
@@ -1653,13 +1871,16 @@ class AudioPlayerController {
         restorePosition()
       }
       if (options.shouldPlay === false) {
+        loadTrackAssets()
         targetAudio.pause()
         playerState.status = 'paused'
         playerState.statusText = ''
         this.syncStatusToBackend()
         return
       }
-      await targetAudio.play()
+      const startingAudio = targetAudio.play()
+      loadTrackAssets()
+      await startingAudio
       trace('音频缓冲', performance.now() - buffering)
       trace('起播总计', performance.now() - started)
       if (token !== this.loadToken || this.audio !== targetAudio) {
@@ -1711,7 +1932,7 @@ class AudioPlayerController {
         !this.retriedLocalNoCors
       ) {
         this.retriedLocalNoCors = true
-        void this.loadAndPlay(music, false, true)
+        void this.loadAndPlay(music, false, true, options)
         return
       }
       const msg = err instanceof Error ? err.message : String(err)
@@ -1740,6 +1961,7 @@ class AudioPlayerController {
       this.syncStatusToBackend()
       return
     }
+    if (this.resumeRestoredTrack()) return
     if (audio.src && playerState.status !== 'error') {
       if (this.audioCtx && this.audioCtx.state === 'suspended') {
         void this.audioCtx.resume()
@@ -1768,6 +1990,7 @@ class AudioPlayerController {
     }
     this.stopActiveCrossfade(true)
     if (this.audio && !this.audio.paused) {
+      playerState.currentTime = this.audio.currentTime || 0
       this.audio.pause()
       playerState.status = 'paused'
       this.syncStatusToBackend()
@@ -1786,9 +2009,8 @@ class AudioPlayerController {
 
   seek(timeSec: number) {
     this.stopActiveCrossfade(true)
-    const audio = this.ensureAudio()
     const clamped = Math.max(0, Math.min(playerState.duration || 0, timeSec))
-    audio.currentTime = clamped
+    if (this.audio?.src) this.audio.currentTime = clamped
     playerState.currentTime = clamped
     playerState.activeLyricIndex = findActiveLyricIndex(
       playerState.lyricLines,
@@ -1992,7 +2214,7 @@ class AudioPlayerController {
     const idx = playerState.activeLyricIndex
     const currentLine = idx >= 0 ? playerState.lyricLines[idx] : undefined
     const nextLine = idx >= 0 ? playerState.lyricLines[idx + 1] : playerState.lyricLines[0]
-    const exactSec = this.audio ? this.audio.currentTime || 0 : playerState.currentTime || 0
+    const exactSec = this.playbackPosition()
     const timing = this.getActiveLineTiming(this.getEffectiveLyricSec(exactSec))
 
     const lineKey = `${m?.id || ''}:${idx}:${currentLine?.time ?? -1}:${currentLine?.text || ''}`
@@ -2024,7 +2246,7 @@ class AudioPlayerController {
       playerState.activeLyricIndex >= 0
         ? playerState.lyricLines[playerState.activeLyricIndex]?.text || ''
         : ''
-    const exactSec = this.audio ? this.audio.currentTime || 0 : playerState.currentTime || 0
+    const exactSec = this.playbackPosition()
     void tauriApi
       .openApiUpdateStatus({
         status: playerState.status === 'idle' ? 'stoped' : playerState.status,

@@ -15,6 +15,7 @@ import {
   Disc3,
   ListMusic,
   Plus,
+  ThumbsDown,
 } from 'lucide-vue-next'
 import { player, playerState } from '@/core/player'
 import {
@@ -26,9 +27,11 @@ import {
   moveMusicBetweenLists,
   pushToast,
   toggleLoveMusic,
+  changeExplorationFeedback,
 } from '@/core/store'
 import { isTauriRuntime, tauriApi } from '@/services/tauri'
 import type { MusicInfo } from '@/types/lx'
+import { isExplorationBlocked } from '@/core/explorationFeedback'
 
 type SubmenuKind = 'add' | 'move' | 'delete' | null
 
@@ -63,6 +66,14 @@ let submenuCloseTimer: number | null = null
 const isCurrent = computed(() => Boolean(props.track && playerState.currentMusic?.id === props.track.id))
 const isCurrentPlaying = computed(() => isCurrent.value && playerState.status === 'playing')
 const isLoved = computed(() => Boolean(props.track && appStore.loveIds.has(props.track.id)))
+const isBlocked = computed(() => Boolean(props.track && isExplorationBlocked(props.track)))
+function handleExplorationFeedback() {
+  const track = props.track
+  if (!track) return
+  const blocked = !isBlocked.value
+  closeMenu()
+  void changeExplorationFeedback(track, blocked)
+}
 
 const localFilePath = computed(() => {
   const t = props.track
@@ -190,7 +201,7 @@ function handlePlayAction() {
     return
   }
   const mode = appStore.settings['player.clickMusicList'] === 'normal' ? 'append' : 'replace'
-  void player.playTrack(t, props.tracks, mode)
+  void player.playTrack(t, props.tracks, mode, props.sourceListId)
 }
 
 function handlePlayNext() {
@@ -418,6 +429,11 @@ onUnmounted(() => {
       <div class="my-1.5 mx-2.5 h-px bg-[var(--ms-hairline)]" />
 
       <!-- Group 2: Collection & Actions -->
+      <button class="w-full h-[34px] px-3 flex items-center gap-3 hover:bg-[var(--ms-hover)] transition-colors text-left"
+        @mouseenter="scheduleCloseSubmenu" @click="handleExplorationFeedback">
+        <ThumbsDown class="w-4 h-4 shrink-0 text-[var(--ms-muted)]" />
+        <span class="flex-1 truncate">{{ isBlocked ? '解除歌曲屏蔽' : '不再推荐这首歌' }}</span>
+      </button>
       <button
         class="w-full h-[34px] px-3 flex items-center gap-3 hover:bg-[var(--ms-hover)] transition-colors text-left"
         @mouseenter="scheduleCloseSubmenu"

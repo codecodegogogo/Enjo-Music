@@ -180,7 +180,7 @@ function handlePlay(track: MusicInfo) {
     player.togglePlay()
   } else {
     const mode = appStore.settings['player.clickMusicList'] === 'normal' ? 'append' : 'replace'
-    void player.playTrack(track, props.tracks, mode)
+    void player.playTrack(track, props.tracks, mode, props.sourceListId)
   }
 }
 

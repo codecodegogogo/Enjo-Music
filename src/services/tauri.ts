@@ -111,12 +111,17 @@ export function isTauriRuntime(): boolean {
 export const tauriApi = {
   getAppInfo: () => invoke<AppInfo>('get_app_info'),
   getSettings: () => invoke<Record<string, unknown>>('get_settings'),
+  getVisualPerformancePolicy: () => invoke<boolean | null>('get_visual_performance_policy'),
   updateSettings: (patch: Record<string, unknown>) =>
     invoke<Record<string, unknown>>('update_settings', { patch }),
   getLaunchAtLogin: () => invoke<boolean>('get_launch_at_login'),
   getAppData: <T = unknown>(key: string) => invoke<T | null>('get_app_data', { key }),
   usageAgreementStatus: () => invoke<{ accepted: boolean; version: string; remainingMs: number }>('usage_agreement_status'),
   usageAgreementAccept: (agreementVersion: string) => invoke<void>('usage_agreement_accept', { agreementVersion }),
+  getPlaybackSession: () => invoke<unknown>('get_playback_session'),
+  cachePlaybackCover: (url: string) => invoke<string>('cache_playback_cover', { url }),
+  savePlaybackSession: (snapshot: string) => invoke<void>('save_playback_session', { snapshot }),
+  playbackSessionExitReady: () => invoke<void>('playback_session_exit_ready'),
   setAppData: (key: string, value: unknown) => invoke<void>('set_app_data', { key, value }),
 
   // HTTP Bridge

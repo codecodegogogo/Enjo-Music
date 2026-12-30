@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { CheckCircle2, AlertCircle, Info } from 'lucide-vue-next'
-import { appStore } from '@/core/store'
+import { ref } from 'vue'
+import { appStore, pushToast, type ToastItem } from '@/core/store'
+const pending = ref(new Set<number>())
+async function runAction(item: ToastItem) {
+  if (pending.value.has(item.id)) return
+  pending.value.add(item.id)
+  try {
+    await item.onAction?.()
+    appStore.toasts = appStore.toasts.filter(toast => toast.id !== item.id)
+  } catch { pushToast('error', '操作未能保存，请重试') }
+  finally { pending.value.delete(item.id) }
+}
 </script>
 
 <template>
@@ -25,6 +36,8 @@ import { appStore } from '@/core/store'
           class="w-4 h-4 text-sky-500 shrink-0"
         />
         <span class="leading-snug break-words">{{ item.message }}</span>
+        <button v-if="item.actionLabel && item.onAction" type="button" class="shrink-0 text-[var(--ms-accent)] hover:underline disabled:opacity-50"
+          :disabled="pending.has(item.id)" @click="runAction(item)">{{ item.actionLabel }}</button>
       </div>
     </TransitionGroup>
   </div>

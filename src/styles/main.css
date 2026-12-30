@@ -98,6 +98,11 @@ html.dark.vibrancy-none {
   --ms-bar-bg: rgba(20, 20, 22, 0.94);
 }
 
+/* Opaque backing avoids expensive desktop alpha compositing on integrated GPUs. */
+html.graphics-limited .ms-workspace-shell {
+  background: var(--ms-bg-solid);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -661,33 +666,33 @@ input[type='range'].ms-slider:hover::-webkit-slider-thumb {
 }
 
 /* Reduced visual effects mode (low-power / smooth performance) */
-html.reduce-effects .ms-glass-bar,
-html.reduce-effects .ms-glass-edge,
-html.reduce-effects .ms-popover-panel,
-html.reduce-effects .ms-card,
-html.reduce-effects [class*='backdrop-blur'] {
+html:is(.reduce-effects, .graphics-limited) .ms-glass-bar,
+html:is(.reduce-effects, .graphics-limited) .ms-glass-edge,
+html:is(.reduce-effects, .graphics-limited) .ms-popover-panel,
+html:is(.reduce-effects, .graphics-limited) .ms-card,
+html:is(.reduce-effects, .graphics-limited) [class*='backdrop-blur'] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-html.reduce-effects .ms-glass-edge {
+html:is(.reduce-effects, .graphics-limited) .ms-glass-edge {
   background: var(--ms-bg-solid) !important;
 }
 
-html.reduce-effects .ms-fog-a,
-html.reduce-effects .ms-fog-b,
-html.reduce-effects .ms-stage-line-enter {
+html:is(.reduce-effects, .graphics-limited) .ms-fog-a,
+html:is(.reduce-effects, .graphics-limited) .ms-fog-b,
+html:is(.reduce-effects, .graphics-limited) .ms-stage-line-enter {
   animation: none !important;
 }
 
-html.reduce-effects .fade-slide-enter-active,
-html.reduce-effects .fade-slide-leave-active,
-html.reduce-effects .drawer-up-enter-active,
-html.reduce-effects .drawer-up-leave-active,
-html.reduce-effects .popover-pop-enter-active,
-html.reduce-effects .popover-pop-leave-active,
-html.reduce-effects .drawer-right-enter-active,
-html.reduce-effects .drawer-right-leave-active {
+html:is(.reduce-effects, .graphics-limited) .fade-slide-enter-active,
+html:is(.reduce-effects, .graphics-limited) .fade-slide-leave-active,
+html:is(.reduce-effects, .graphics-limited) .drawer-up-enter-active,
+html:is(.reduce-effects, .graphics-limited) .drawer-up-leave-active,
+html:is(.reduce-effects, .graphics-limited) .popover-pop-enter-active,
+html:is(.reduce-effects, .graphics-limited) .popover-pop-leave-active,
+html:is(.reduce-effects, .graphics-limited) .drawer-right-enter-active,
+html:is(.reduce-effects, .graphics-limited) .drawer-right-leave-active {
   transition-duration: 0.01ms !important;
 }
 
@@ -901,23 +906,23 @@ html.ui-liquid-glass .ms-switch[data-checked='true'] {
 }
 
 /* Reduced visual effects fallback for Liquid Glass: keep opaque readable surfaces */
-html.reduce-effects.ui-liquid-glass .ms-glass-edge,
-html.reduce-effects.ui-liquid-glass [data-glass-playbar='true'],
-html.reduce-effects.ui-liquid-glass [data-glass-control='true'] {
+html:is(.reduce-effects, .graphics-limited).ui-liquid-glass .ms-glass-edge,
+html:is(.reduce-effects, .graphics-limited).ui-liquid-glass [data-glass-playbar='true'],
+html:is(.reduce-effects, .graphics-limited).ui-liquid-glass [data-glass-control='true'] {
   background: var(--ms-bar-bg);
 }
 
-html.reduce-effects.ui-liquid-glass .ms-pill-secondary {
+html:is(.reduce-effects, .graphics-limited).ui-liquid-glass .ms-pill-secondary {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-html.reduce-effects.ui-liquid-glass .ms-popover-panel {
+html:is(.reduce-effects, .graphics-limited).ui-liquid-glass .ms-popover-panel {
   background: var(--ms-popover);
 }
 
-html.reduce-effects.ui-liquid-glass .ms-card,
-html.reduce-effects.ui-liquid-glass .lx-surface {
+html:is(.reduce-effects, .graphics-limited).ui-liquid-glass .ms-card,
+html:is(.reduce-effects, .graphics-limited).ui-liquid-glass .lx-surface {
   background: var(--ms-card);
 }
 

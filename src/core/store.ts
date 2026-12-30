@@ -22,6 +22,9 @@ import {
   type QualityMissingBehavior,
 } from './music'
 import { player, playerState } from './player'
+import { startPlaybackSession } from './playbackSession'
+import { initializeVisualPerformance, visualEffectsLimited } from './visualPerformance'
+import { setExplorationBlocked } from './explorationFeedback'
 import { userApiSandbox } from './userApi/sandbox'
 
 export type NavTab =
@@ -77,6 +80,8 @@ export interface ToastItem {
   id: number
   type: 'success' | 'error' | 'info'
   message: string
+  actionLabel?: string
+  onAction?: () => void | Promise<void>
 }
 
 export interface PersistentNotice {
@@ -187,7 +192,7 @@ export function clearPersistentNotice(scope?: PersistentNotice['scope']) {
   }
 }
 
-export function pushToast(type: 'success' | 'error' | 'info', message: string) {
+export function pushToast(type: 'success' | 'error' | 'info', message: string, action?: Pick<ToastItem, 'actionLabel' | 'onAction'>) {
   if (type === 'error') {
     const isSourceErr = /自定义音源|音源|脚本|播放链接|音频加载失败|无法获取该歌曲|未启用支持该平台/.test(
       message,
@@ -203,11 +208,26 @@ export function pushToast(type: 'success' | 'error' | 'info', message: string) {
     return
   }
   const id = ++toastSeq
-  appStore.toasts.push({ id, type, message })
+  appStore.toasts.push({ id, type, message, ...action })
   setTimeout(() => {
     const idx = appStore.toasts.findIndex((t) => t.id === id)
     if (idx >= 0) appStore.toasts.splice(idx, 1)
-  }, 3600)
+  }, action ? 6500 : 3600)
+}
+
+export async function changeExplorationFeedback(music: MusicInfo, blocked: boolean) {
+  try {
+    if (!await setExplorationBlocked(music, blocked)) return
+    if (!blocked) { pushToast('success', '已解除歌曲屏蔽'); return }
+    pushToast('success', '已屏蔽这首歌', {
+      actionLabel: '撤销',
+      onAction: async () => {
+        await setExplorationBlocked(music, false)
+        pushToast('success', '已撤销屏蔽')
+      },
+    })
+    void player.excludeExplorationSong(music).catch(() => pushToast('error', '切换歌曲失败，请手动切换'))
+  } catch { pushToast('error', '歌曲屏蔽记录保存失败，请重试') }
 }
 
 let systemThemeMedia: MediaQueryList | null = null
@@ -676,6 +696,7 @@ function resolveInitialActiveTab(lists: UserListRecord[]) {
  * with zero flash or layout jump.
  */
 export async function preloadStartupVisualState() {
+  const visualPerformanceReady = initializeVisualPerformance()
   ensureSystemThemeListener()
   if (!isTauriRuntime()) {
     appStore.vibrancy = 'none'
@@ -685,10 +706,10 @@ export async function preloadStartupVisualState() {
     return
   }
 
-  const settings = await tauriApi.getSettings().catch((error) => {
+  const [settings] = await Promise.all([tauriApi.getSettings().catch((error) => {
     applyThemeToDom('auto', false)
     throw error
-  })
+  }), visualPerformanceReady])
   appStore.settings = { ...settings, ...getActiveSettingsOverlay() }
   syncDerivedStateFromSettings(appStore.settings)
   resolveInitialActiveTab([])
@@ -697,7 +718,7 @@ export async function preloadStartupVisualState() {
   applyThemeToDom(normalizeThemeMode(appStore.settings['common.theme']), false)
   document.documentElement.classList.toggle(
     'vibrancy-none',
-    appStore.vibrancy === 'none' || appStore.reduceEffects,
+    appStore.vibrancy === 'none' || appStore.reduceEffects || visualEffectsLimited.value,
   )
   startupSettingsLoaded = true
 }
@@ -739,11 +760,29 @@ export async function bootstrapApp() {
       void updateSetting({ 'player.audioOutputDevice': '' })
     })
 
+    // The saved track can be displayed immediately and only waits for the
+    // source when it is actually played.
+    const userApiInitPromise = tauriApi.userApiList().then(async (userApis) => {
+      appStore.userApiList = userApis
+      const savedApiId = String(appStore.settings['common.apiSource'] || '')
+      const candidateId =
+        userApis.find((u) => u.id === savedApiId)?.id || (userApis.length > 0 ? userApis[0].id : '')
+      if (candidateId && !appStore.activeUserApiId && !appStore.userApiLoading) {
+        await activateUserApi(candidateId, true)
+      }
+    }).catch((error) => {
+      console.warn('无法初始化已保存的音源', error)
+    })
+    const restoredSession = startPlaybackSession(
+      userApiInitPromise,
+      () => Boolean(appStore.settings['player.startupAutoPlay']),
+    )
+
     const playlistInit = tauriApi.dbGetUserLists().then((lists) => {
       appStore.userLists = lists
       resolveInitialActiveTab(lists)
       void refreshPlaylistAutoCovers(lists)
-      return loadPlaylistMusics(appStore.activeListId)
+      if (appStore.activeTab === 'playlist') return loadPlaylistMusics(appStore.activeListId)
     })
     // These fields can populate independently; unrelated data must not delay the
     // player controls or a page that only depends on playlists and listening history.
@@ -761,21 +800,17 @@ export async function bootstrapApp() {
       if (rejected) pushToast('error', `部分应用数据加载失败: ${rejected.reason}`)
     })
 
-    const [userApis] = await Promise.all([
-      tauriApi.userApiList().then((apis) => (appStore.userApiList = apis)),
+    const libraryReady = Promise.allSettled([
       playlistInit,
       refreshLoveIds(),
       loadLocalMusicState(),
       loadRecentPlays(),
     ])
-
-    // Auto-activate saved or first available custom userApi
-    const savedApiId = String(appStore.settings['common.apiSource'] || '')
-    const candidateId =
-      userApis.find((u) => u.id === savedApiId)?.id || (userApis.length > 0 ? userApis[0].id : '')
-    const userApiInitPromise = candidateId && !appStore.activeUserApiId && !appStore.userApiLoading
-      ? activateUserApi(candidateId, true)
-      : null
+    void libraryReady.then((results) => {
+      if (results.some(result => result.status === 'rejected')) {
+        pushToast('error', '部分音乐库数据加载失败')
+      }
+    })
 
     // Listen to Rust events: Tray / OpenAPI player controls & Download progress
     cleanupBootstrapListeners()
@@ -947,8 +982,8 @@ export async function bootstrapApp() {
     }
 
     // Auto-play a track on startup if enabled
-    if (Boolean(appStore.settings['player.startupAutoPlay']) && !playerState.currentMusic) {
-      void triggerStartupAutoPlay(userApiInitPromise)
+    if (Boolean(appStore.settings['player.startupAutoPlay']) && !playerState.currentMusic && !(await restoredSession)) {
+      void libraryReady.then(() => triggerStartupAutoPlay(userApiInitPromise))
     }
   } catch (err) {
     pushToast('error', `初始化应用失败: ${err instanceof Error ? err.message : String(err)}`)

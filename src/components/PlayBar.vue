@@ -4,6 +4,7 @@ import PlayerTransportIcon from '@/components/PlayerTransportIcon.vue'
 import DesktopLyricButton from '@/components/DesktopLyricButton.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import CommentButton from '@/components/CommentButton.vue'
+import CurrentSongMenu from '@/components/CurrentSongMenu.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ListMusic,
@@ -25,6 +26,7 @@ import {
 } from '@/core/store'
 
 const props = withDefaults(defineProps<{ stage?: boolean }>(), { stage: false })
+const songMenu = ref<InstanceType<typeof CurrentSongMenu>>()
 const isLiquidGlass = computed(() => !props.stage && appStore.uiStyle === 'liquid-glass')
 const playbarHostRef = ref<HTMLElement | null>(null)
 let glassRefreshTimer: number | null = null
@@ -356,6 +358,7 @@ onUnmounted(() => {
               aria-label="正在播放"
               title="打开正在播放"
               @click="appStore.showPlayDetail = true"
+              @contextmenu.prevent.stop="songMenu?.open($event)"
             >
               <!-- Album Cover -->
               <div
@@ -365,8 +368,8 @@ onUnmounted(() => {
                 style="box-shadow: 0 2px 8px var(--ms-card-shade)"
               >
                 <img
-                  v-if="playerState.picUrl"
-                  :src="playerState.picUrl"
+                  v-if="playerState.cachedPicUrl || playerState.picUrl"
+                  :src="playerState.cachedPicUrl || playerState.picUrl"
                   alt="cover"
                   class="w-full h-full object-cover"
                 />
@@ -717,6 +720,7 @@ onUnmounted(() => {
       </div>
     </div>
   </footer>
+  <CurrentSongMenu ref="songMenu" />
 </template>
 
 <style scoped>

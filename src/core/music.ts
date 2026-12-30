@@ -1,7 +1,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
 import musicSdk from '@lx-sdk/index'
 import { tauriApi } from '@/services/tauri'
-import { apiSource, userApi } from '@/shims/store-bridge'
+import { apiSource, userApi, type UserApiSourceHandler } from '@/shims/store-bridge'
 import { hasUsableLyrics } from './lyric'
 import {
   ONLINE_SOURCES,
@@ -780,6 +780,7 @@ function buildQualityCandidates(
 
 interface AudioLink { url: string; quality: string; cached?: boolean }
 interface ResolveOptions {
+  signal?: AbortSignal
   deadline?: number
   failedUrl?: string
   playback?: boolean
@@ -788,41 +789,68 @@ interface ResolveOptions {
   trace?: (stage: string, ms: number) => void
 }
 const pendingLinks = new Map<string, Promise<AudioLink>>()
+const recentLinks = new Map<string, { link: AudioLink; api: UserApiSourceHandler | undefined; expires: number }>()
+let linkGeneration = 0
+export function clearMusicUrlMemoryCache() {
+  recentLinks.clear()
+  linkGeneration++
+}
 const rejectedLinks = new Set<string>()
 
 export function rejectMismatchedAudio(url: string) {
   if (!url) return
   if (rejectedLinks.size >= 64) rejectedLinks.delete(rejectedLinks.values().next().value!)
   rejectedLinks.add(url)
+  for (const [key, entry] of recentLinks) if (entry.link.url === url) recentLinks.delete(key)
 }
 
 function requestQuality(music: MusicInfo, quality: string, skipCache: boolean, options: ResolveOptions) {
   const key = JSON.stringify(['audio-v2', apiSource.value, music.source, music.id, music.meta?.songmid,
     music.meta?.hash, music.name, music.singer, music.interval, music.meta?.albumName, quality])
-  const requestKey = (options.playback ? 'play' : 'download') + (skipCache ? 'fresh' : 'normal') + key
+  const api = userApi.apis[music.source]
+  const recent = recentLinks.get(key)
+  if (!skipCache && recent && recent.api === api && recent.expires > Date.now() &&
+      !rejectedLinks.has(recent.link.url) && recent.link.url !== options.failedUrl) {
+    options.trace?.('内存缓存', 0)
+    return Promise.resolve({ ...recent.link, cached: true })
+  }
+  const generation = linkGeneration
+  const requestKey = generation + (options.prefetch ? 'prefetch' : options.playback ? 'play' : 'download') + (skipCache ? 'fresh' : 'normal') + key
   const pending = pendingLinks.get(requestKey)
   if (pending) return pending
   const request = (async (): Promise<AudioLink> => {
     const start = performance.now()
-    const api = userApi.apis[music.source]
+    if (options.signal?.aborted) throw new Error('预取已取消')
     if (!skipCache) {
       const cached = await tauriApi.dbGetMusicUrl(key).catch(() => null)
       options.trace?.('缓存查询', performance.now() - start)
       if (cached && !rejectedLinks.has(cached) && /^https?:\/\//i.test(cached)) return { url: cached, quality, cached: true }
     }
+    if (options.signal?.aborted) throw new Error('预取已取消')
     if (!api?.getMusicUrl) throw new Error('当前音源不支持该平台')
     const call = api.getMusicUrl(toSdkMusicObject(music), quality)
     const timeout = options.deadline ? Math.max(1, Math.min(3500, options.deadline - performance.now())) : 3500
-    const result = options.playback
-      ? await withMatchTimeout(call.promise, timeout, call.cancelHttp)
-      : await call.promise
+    const cancel = () => call.cancelHttp?.()
+    options.signal?.addEventListener('abort', cancel, { once: true })
+    if (options.signal?.aborted) cancel()
+    let result
+    try {
+      result = options.playback ? await withMatchTimeout(call.promise, timeout, cancel) : await call.promise
+    } finally { options.signal?.removeEventListener('abort', cancel) }
+    if (options.signal?.aborted) throw new Error('预取已取消')
     if (!result?.url || !/^https?:\/\//i.test(result.url)) {
       throw new Error('音源未返回可用的播放地址')
     }
     if (rejectedLinks.has(result.url)) throw new Error('音频时长与所选歌曲不符，已拒绝播放')
     if (result.url !== options.failedUrl) void tauriApi.dbSaveMusicUrl(key, result.url).catch(() => {})
     return { url: result.url, quality }
-  })().finally(() => pendingLinks.delete(requestKey))
+  })().then(link => {
+    if (generation === linkGeneration && link.url !== options.failedUrl && !rejectedLinks.has(link.url)) {
+      if (recentLinks.size >= 64) recentLinks.delete(recentLinks.keys().next().value!)
+      recentLinks.set(key, { link, api, expires: Date.now() + 60_000 })
+    }
+    return link
+  }).finally(() => pendingLinks.delete(requestKey))
   pendingLinks.set(requestKey, request)
   return request
 }

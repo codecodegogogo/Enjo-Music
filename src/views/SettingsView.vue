@@ -43,6 +43,7 @@ import {
 import { EXPLORATION_LEVELS, EXPLORATION_BASES, EXPLORATION_TAG_OPTIONS, type ExplorationBasis, type ExplorationTags } from '@/core/exploration'
 import HelpTip from '@/components/HelpTip.vue'
 import AutoBackupOptions from '@/components/AutoBackupOptions.vue'
+import ExplorationBlockedSongs from '@/components/ExplorationBlockedSongs.vue'
 import { backupBusy, getPlan } from '@/core/autoBackup'
 import {
   DESKTOP_LYRIC_COLOR_PRESETS,
@@ -73,7 +74,7 @@ import {
   type ShortcutActionId,
   type ShortcutBindingsMap,
 } from '@/core/shortcuts'
-import { parseQqMusicPlaylist, parseWyMusicPlaylist, type ParsedQqPlaylist, type ParsedWyPlaylist } from '@/core/music'
+import { clearMusicUrlMemoryCache, parseQqMusicPlaylist, parseWyMusicPlaylist, type ParsedQqPlaylist, type ParsedWyPlaylist } from '@/core/music'
 import { useWindowedRows } from '@/core/useWindowedRows'
 import { isTauriRuntime, tauriApi, type CacheStatsPayload } from '@/services/tauri'
 import { userApi } from '@/shims/store-bridge'
@@ -174,7 +175,7 @@ watch(() => appStore.settings['player.explorationKeyword'], value => { explorati
 const searchableSettings: Partial<Record<SettingsTab, string[]>> = {
   source: ['音源', '导入音源', '音源脚本', '音源测试'],
   appearance: ['主题', '颜色', '界面风格', '字体', '背景', '侧边栏', '启动', '动画', '托盘', '轻量模式'],
-  playback: ['探索模式', '探索档位', '温和', '中等', '积极', '参考条件', '曲风', '语种', '心情', '场景', '关键词', '歌手', '专辑', '优先音质', '所选音质缺失时', '优先播放本地已下载音质', '点击歌曲时', '播放失败', '下一次重试时间', '最大失败次数', '淡入淡出', '均衡器', '音频输出设备', '音量'],
+  playback: ['已屏蔽歌曲', '不喜欢', '解除屏蔽', '不再推荐', '探索模式', '探索档位', '温和', '中等', '积极', '参考条件', '曲风', '语种', '心情', '场景', '关键词', '歌手', '专辑', '优先音质', '所选音质缺失时', '优先播放本地已下载音质', '点击歌曲时', '播放失败', '下一次重试时间', '最大失败次数', '淡入淡出', '均衡器', '音频输出设备', '音量'],
   lyric: ['桌面歌词', '歌词字体', '字体大小', '翻译', '音译', '字体粗细', '颜色', '对齐', '锁定', '歌词布局'],
   shortcuts: ['快捷键', '全局快捷键', '播放暂停', '上一首', '下一首'],
   download: ['下载', '下载目录', '下载音质', '文件名'],
@@ -1534,6 +1535,7 @@ async function applyOpenApiSettings() {
 }
 
 async function clearUrlCache() {
+  clearMusicUrlMemoryCache()
   await tauriApi.dbClearMusicUrls()
   void refreshCacheStats()
   pushToast('success', '已清空播放链接缓存')
@@ -2286,7 +2288,7 @@ onUnmounted(() => {
             <div class="px-5 py-3.5 flex items-center justify-between gap-3">
               <span class="text-[13.5px] font-medium text-[var(--ms-text)] flex items-center gap-1.5">
                 启动后自动播放歌曲
-                <HelpTip text="开启后，软件启动完成时自动恢复播放最近收听或歌曲列表中的第一首歌曲" />
+                <HelpTip text="开启后从上次的进度继续播放；关闭时会恢复歌曲和队列，等你点击播放。" />
               </span>
               <button
                 type="button"
@@ -2902,6 +2904,7 @@ onUnmounted(() => {
               <span class="text-[13.5px] text-[var(--ms-text)] flex items-center gap-1.5">关键词<HelpTip text="按文字搜索歌曲，可填写歌名或其他搜索词。风格探索请使用上面的曲风分类" /></span>
               <input v-model="explorationKeyword" aria-label="探索关键词" maxlength="80" placeholder="填写搜索词" class="w-60 max-w-full h-9 px-3 rounded-lg border border-[var(--ms-hairline)] bg-[var(--ms-surface)] text-[12px] text-[var(--ms-text)] outline-none focus:border-[var(--ms-accent)]" @change="saveExplorationKeyword" @keydown.enter="saveExplorationKeyword" />
             </div>
+            <ExplorationBlockedSongs />
           </section>
           <!-- Playback Quality & Behavior -->
           <section class="ms-card rounded-[14px] overflow-hidden divide-y divide-[var(--ms-hairline)]">

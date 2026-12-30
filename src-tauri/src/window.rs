@@ -88,7 +88,7 @@ impl DesktopLyricRuntime {
     }
 
     pub fn set_unlock_zone(&self, x: f64, y: f64, width: f64, height: f64) {
-        if width > 10.0 && height > 10.0 && x.is_finite() && y.is_finite() {
+        if width > 10.0 && height > 10.0 && x.is_finite() && y.is_finite() && width.is_finite() && height.is_finite() {
             if let Ok(mut guard) = self.unlock_rect_logical.lock() {
                 *guard = Some(LogicalRect {
                     x,
@@ -138,6 +138,29 @@ impl DesktopLyricRuntime {
 #[cfg(target_os = "windows")]
 mod win32_native {
     use std::ffi::c_void;
+
+    #[repr(C)]
+    struct DisplayDevice { size: u32, name: [u16; 32], description: [u16; 128], flags: u32, id: [u16; 128], key: [u16; 128] }
+    #[link(name = "user32")]
+    extern "system" { fn EnumDisplayDevicesW(device: *const u16, index: u32, display: *mut DisplayDevice, flags: u32) -> i32; }
+
+    pub fn requires_balanced_graphics() -> Option<bool> {
+        let mut found = false;
+        for index in 0..32 {
+            let mut display: DisplayDevice = unsafe { std::mem::zeroed() };
+            display.size = std::mem::size_of::<DisplayDevice>() as u32;
+            if unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut display, 0) } == 0 { break; }
+            if display.flags & 1 == 0 { continue; }
+            found = true;
+            let end = display.description.iter().position(|c| *c == 0).unwrap_or(display.description.len());
+            let name = String::from_utf16_lossy(&display.description[..end]).to_lowercase();
+            if (name.contains("intel") && (name.contains("uhd") || name.contains("hd graphics") || name.contains("iris")))
+                || name.contains("microsoft basic") || name.contains("virtual display") || name.contains("software") {
+                return Some(true);
+            }
+        }
+        found.then_some(false)
+    }
 
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
     const DWMWA_BORDER_COLOR: u32 = 34;
@@ -479,6 +502,11 @@ mod win32_native {
 pub struct SingleInstanceGuard {
     #[cfg(target_os = "windows")]
     _native: win32_native::NativeInstanceGuard,
+}
+
+pub fn requires_balanced_graphics() -> Option<bool> {
+    #[cfg(target_os = "windows")] { win32_native::requires_balanced_graphics() }
+    #[cfg(not(target_os = "windows"))] { None }
 }
 
 /// Acquires the process single-instance lock. Returns `None` if another instance is already running
@@ -953,6 +981,29 @@ pub fn reset_desktop_lyric_bounds(
 
 // ==================== Locked-Mode Hover Monitor (Localized Click-Through) ====================
 
+fn set_monitored_cursor_ignoring(win: &WebviewWindow, runtime: &DesktopLyricRuntime, gen: u64, ignore: bool) -> bool {
+    let _guard = runtime.monitor_state_lock.lock().unwrap_or_else(|e| e.into_inner());
+    if runtime.monitor_gen.load(Ordering::SeqCst) != gen || !runtime.locked.load(Ordering::SeqCst) {
+        return false;
+    }
+    win.set_ignore_cursor_events(ignore).is_ok()
+}
+
+fn normalize_unlock_zone(zone: LogicalRect, pixel_ratio: f64, native_scale: f64) -> LogicalRect {
+    // WebView zoom/text scaling can make CSS pixels differ from native logical pixels.
+    let factor = if pixel_ratio.is_finite() && pixel_ratio > 0.0 && native_scale.is_finite() && native_scale > 0.0 {
+        pixel_ratio / native_scale
+    } else { 1.0 };
+    LogicalRect { x: zone.x * factor, y: zone.y * factor, width: zone.width * factor, height: zone.height * factor }
+}
+
+pub fn set_desktop_lyric_unlock_zone(app: &AppHandle, runtime: &DesktopLyricRuntime, zone: LogicalRect, pixel_ratio: Option<f64>) -> bool {
+    let scale = app.get_webview_window("desktop-lyric").and_then(|win| win.scale_factor().ok()).unwrap_or(1.0);
+    let zone = normalize_unlock_zone(zone, pixel_ratio.unwrap_or(scale), scale);
+    runtime.set_unlock_zone(zone.x, zone.y, zone.width, zone.height);
+    runtime.is_locked_hovered()
+}
+
 fn update_locked_hovered(
     app: &AppHandle,
     runtime: &DesktopLyricRuntime,
@@ -1009,7 +1060,7 @@ fn start_locked_hover_monitor(app: &AppHandle, runtime: &Arc<DesktopLyricRuntime
             return;
         }
         if let Some(win) = app_handle.get_webview_window("desktop-lyric") {
-            let _ = win.set_ignore_cursor_events(true);
+            if !set_monitored_cursor_ignoring(&win, &rt, gen, true) { return; }
         }
 
         loop {
@@ -1026,7 +1077,7 @@ fn start_locked_hover_monitor(app: &AppHandle, runtime: &Arc<DesktopLyricRuntime
                     update_locked_hovered(&app_handle, &rt, gen, false);
                 }
                 if !cursor_ignoring {
-                    let _ = win.set_ignore_cursor_events(true);
+                    if !set_monitored_cursor_ignoring(&win, &rt, gen, true) { break; }
                     cursor_ignoring = true;
                 }
                 leave_since = None;
@@ -1036,7 +1087,7 @@ fn start_locked_hover_monitor(app: &AppHandle, runtime: &Arc<DesktopLyricRuntime
 
             if rt.is_hover_suppressed() {
                 if !cursor_ignoring {
-                    let _ = win.set_ignore_cursor_events(true);
+                    if !set_monitored_cursor_ignoring(&win, &rt, gen, true) { break; }
                     cursor_ignoring = true;
                 }
                 if hover_shown {
@@ -1096,10 +1147,10 @@ fn start_locked_hover_monitor(app: &AppHandle, runtime: &Arc<DesktopLyricRuntime
                     .ok()
                     .and_then(|g| *g)
                     .unwrap_or(LogicalRect {
-                        x: (logical_win_w - 136.0) * 0.5,
+                        x: (logical_win_w - 32.0) * 0.5,
                         y: 8.0,
-                        width: 136.0,
-                        height: 34.0,
+                        width: 32.0,
+                        height: 32.0,
                     });
                 let pad_x = 8.0;
                 let pad_y = 6.0;
@@ -1114,7 +1165,7 @@ fn start_locked_hover_monitor(app: &AppHandle, runtime: &Arc<DesktopLyricRuntime
 
             let target_ignore = !in_unlock_zone;
             if target_ignore != cursor_ignoring {
-                let _ = win.set_ignore_cursor_events(target_ignore);
+                if !set_monitored_cursor_ignoring(&win, &rt, gen, target_ignore) { break; }
                 cursor_ignoring = target_ignore;
             }
         }
@@ -1122,8 +1173,10 @@ fn start_locked_hover_monitor(app: &AppHandle, runtime: &Arc<DesktopLyricRuntime
         // Only clean up if this monitor was NOT superseded by a newer monitor or explicit stop_hover_monitor().
         if update_locked_hovered(&app_handle, &rt, gen, false) {
             if let Some(win) = app_handle.get_webview_window("desktop-lyric") {
-                let locked_now = rt.locked.load(Ordering::SeqCst);
-                let _ = win.set_ignore_cursor_events(locked_now);
+                let _guard = rt.monitor_state_lock.lock().unwrap_or_else(|e| e.into_inner());
+                if rt.monitor_gen.load(Ordering::SeqCst) == gen {
+                    let _ = win.set_ignore_cursor_events(rt.locked.load(Ordering::SeqCst));
+                }
             }
         }
     });
@@ -1310,7 +1363,18 @@ pub fn set_desktop_lyric_lock(
     runtime: &Arc<DesktopLyricRuntime>,
     locked: bool,
 ) -> Result<(), String> {
-    let was_locked = runtime.locked.swap(locked, Ordering::SeqCst);
+    // Invalidate old monitors BEFORE changing hit testing. They must not re-enable
+    // click-through after an unlock command has already been queued.
+    let was_locked = {
+        let _guard = runtime.monitor_state_lock.lock().unwrap_or_else(|e| e.into_inner());
+        runtime.monitor_gen.fetch_add(1, Ordering::SeqCst);
+        runtime.locked_hovered.store(false, Ordering::SeqCst);
+        let was_locked = runtime.locked.swap(locked, Ordering::SeqCst);
+        if let Some(win) = app.get_webview_window("desktop-lyric") {
+            win.set_ignore_cursor_events(locked).map_err(|e| e.to_string())?;
+        }
+        was_locked
+    };
     if locked && !was_locked {
         // Briefly suppress hover popup right after user clicks Lock so it doesn't flash immediately under cursor
         runtime.set_suppress_hover(Duration::from_millis(450));
@@ -1318,8 +1382,6 @@ pub fn set_desktop_lyric_lock(
 
     if let Some(win) = app.get_webview_window("desktop-lyric") {
         let _ = win.set_resizable(!locked);
-        win.set_ignore_cursor_events(locked)
-            .map_err(|e| e.to_string())?;
         if locked && win.is_visible().unwrap_or(false) {
             start_locked_hover_monitor(app, runtime);
         } else {
@@ -1339,6 +1401,19 @@ pub fn set_desktop_lyric_lock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unlock_zone_accounts_for_webview_zoom_and_monitor_scaling() {
+        let css = LogicalRect { x: 366.12, y: 8.6, width: 32.0, height: 32.0 };
+        for (browser, native) in [(1.0, 1.0), (1.65, 1.5), (2.0, 1.5), (1.25, 1.0)] {
+            let zone = normalize_unlock_zone(css, browser, native);
+            assert!((zone.x * native - css.x * browser).abs() < 0.0001);
+            assert!((zone.y * native - css.y * browser).abs() < 0.0001);
+            assert!((zone.width * native - css.width * browser).abs() < 0.0001);
+            assert!((zone.height * native - css.height * browser).abs() < 0.0001);
+        }
+        assert_eq!(normalize_unlock_zone(css, f64::NAN, 1.0).x, css.x);
+    }
 
     #[test]
     fn saved_bounds_use_one_source_scale_for_all_monitor_overlaps() {
